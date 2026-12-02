@@ -95,8 +95,13 @@ struct fluid_revmodel_dattorro : public _fluid_revmodel_t
     int samplerate_change(fluid_real_t sample_rate) override;
 
 private:
+    int block_size;
+    std::array<const fluid_reverb_delay_line<float> *, 14> tap_sources() const;
     void setup();
     void update();
+
+    template<bool MIX>
+    void process_block(const fluid_real_t *in, fluid_real_t *left_out, fluid_real_t *right_out, int count);
 
     template<bool MIX>
     void process(const fluid_real_t *in, fluid_real_t *left_out, fluid_real_t *right_out);
