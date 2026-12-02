@@ -62,14 +62,22 @@ static int fluid_dattorro_seconds_to_samples(float seconds, fluid_real_t sample_
     return std::max(length, 1); // prevent zero length delay lines
 }
 
+template<typename pointer_t>
+struct fluid_dattorro_span
+{
+    pointer_t samples;
+    int sample_count;
+};
+
 /* Return the contiguous span from a cursor-relative offset within one ring. */
 template<typename delay_t>
 static auto fluid_dattorro_delay_span(delay_t &delay, int offset)
+    -> fluid_dattorro_span<decltype(delay.line.data())>
 {
     const int size = delay.size();
     const int position = delay.line_out + offset;
     const int index = position < size ? position : position - size;
-    return std::pair{delay.line.data() + index, size - index};
+    return {delay.line.data() + index, size - index};
 }
 
 /* Pair samples with the delay line and return the next cursor. */
@@ -79,11 +87,11 @@ static int fluid_dattorro_apply_delay(fluid_reverb_delay_line<float> &delay, flo
 {
     for(int processed = 0; processed < sample_count;)
     {
-        const auto [delayed, available] = fluid_dattorro_delay_span(delay, processed);
-        const int span_count = std::min(sample_count - processed, available);
+        const auto span = fluid_dattorro_delay_span(delay, processed);
+        const int span_count = std::min(sample_count - processed, span.sample_count);
         for(int i = 0; i < span_count; ++i)
         {
-            apply(samples[processed + i], delayed[i]);
+            apply(samples[processed + i], span.samples[i]);
         }
         processed += span_count;
     }
@@ -243,15 +251,11 @@ void fluid_revmodel_dattorro::process_block(const fluid_real_t *in, fluid_real_t
     float left[FLUID_BUFSIZE];
     float right[FLUID_BUFSIZE];
     auto bandwidth_filter = predelay.damping;
-    float last_delayed_sample = 0.0f;
-    const int next_position = fluid_dattorro_apply_delay(predelay, left, sample_count, [&](float &sample, float &delayed)
+    for(int i = 0; i < sample_count; ++i)
     {
-        last_delayed_sample = delayed;
-        sample = bandwidth_filter.process(delayed);
-        delayed = static_cast<float>(*in++) * DATTORRO_TRIM;
-    });
-    predelay.set_single_tap_position(next_position);
-    predelay.set_last_output(last_delayed_sample);
+        const float input = static_cast<float>(in[i]) * DATTORRO_TRIM;
+        left[i] = bandwidth_filter.process(predelay.process(input));
+    }
     predelay.damping = bandwidth_filter;
     for(auto &allpass : input_ap)
     {
@@ -302,10 +306,10 @@ void fluid_revmodel_dattorro::process_block(const fluid_real_t *in, fluid_real_t
             for(int i = 0; i < taps_per_channel; ++i)
             {
                 const int tap_index = first_tap + i;
-                const auto [samples, length] =
+                const auto span =
                     fluid_dattorro_delay_span(*taps[tap_index].delay, tap_offsets[tap_index] - sample_count + offset);
-                tap_samples[i] = samples;
-                span_count = std::min(span_count, length);
+                tap_samples[i] = span.samples;
+                span_count = std::min(span_count, span.sample_count);
             }
             for(int i = 0; i < span_count; ++i)
             {
