@@ -1,6 +1,6 @@
 # 贡献历史与偏好依据
 
-首次完整核对：2026-11-09（UTC+08），上游 master `8210cb1b`。增量历史核对：2026-11-14（UTC+08），上游 master `3ac3b3b4c3e236b0f850b374a3dd36f632341550`；2026-11-16 补核 #1910/#1912 合并与 #1310 反馈。
+首次完整核对：2026-11-09（UTC+08），上游 master `8210cb1b`。增量历史核对：2026-11-14（UTC+08），上游 master `3ac3b3b4c3e236b0f850b374a3dd36f632341550`；2026-11-16 补核 #1910/#1912 合并与 #1310 反馈；2026-12-02 补读 #1925–#1928 的 review，上游 master `5f606c30`。
 
 ## 覆盖范围
 
@@ -47,7 +47,7 @@
 - 2026-11-09 追加：todo 文档精简，不堆分析报告和会话流水；注释贴合邻近代码，不写防御性说明，原注释够用则保留。当前队列只写根 README，历史细节用固定提交回查。
 - 2026-11-14 处理 #1910 review：用户要求先翻译与展示拟议改法，确认后落地；实际在原 head 后新增普通修正提交并普通 push。随后明确阶段边界：首次投稿尽量只领先最新上游一个提交，维护者尚未 review 时可以 force push 覆盖整理；维护者做过 review 后，修正追加普通提交，不再 force push。此处是用户的历史管理要求，不归因为维护者偏好。
 
-## 用户 PR 索引（11 月 16 日共 27 个，26 merged、1 closed/unmerged）
+## 用户 PR 索引（12 月 2 日共 31 个，26 merged、1 closed/unmerged、4 open）
 
 下表合并日期沿用 GitHub 的 UTC 日期，只陈述提交／合并结果和当时反馈，不代表每个历史 head CI 全绿，也不代表已进入同一 release。当前 head、CI 与下一步只维护根 README。
 
@@ -80,5 +80,9 @@
 | [#1909](https://github.com/FluidSynth/fluidsynth/pull/1909) | 缩容后搜索全部已分配 voice；merged 11-11 | 附 ZMusic／GZDoom 公共 API 复现；维护者小调测试注释，不据此添加笼统注释规范 |
 | [#1910](https://github.com/FluidSynth/fluidsynth/pull/1910) | sample-relative mixer indexing；merged 11-13 | 明确认可指针偏移方案，要求补正文技术理由及调整两处断言；追加修正后正式 APPROVED 并合并 |
 | [#1912](https://github.com/FluidSynth/fluidsynth/pull/1912) | LFO 更新方向；merged 11-15，关闭 #1310 | 使用旧 issue 的原音源与音频反馈定位，保留方向并覆盖 reset；旧 N15 同根，不重复计数 |
+| [#1925](https://github.com/FluidSynth/fluidsynth/pull/1925) | limiter FPE／C++ 异常；open | Solaris 没有 C 版 `isfinite` 声明；维护者认为测试主要测第三方代码，倾向删掉 |
+| [#1926](https://github.com/FluidSynth/fluidsynth/pull/1926) | limiter 运行时设置；draft | 依赖 #1925，尚无 review |
+| [#1927](https://github.com/FluidSynth/fluidsynth/pull/1927) | Android CI 迁移；open | 不打包 NDK／SDK 自带的库；CI 错误加 `::error::`；上传步骤要有名字；对 vcpkg 有顾虑但愿意试 |
+| [#1928](https://github.com/FluidSynth/fluidsynth/pull/1928) | XG／GM2 的 CC0 初值；open | ReinholdH 提到 #1092，已回复 |
 
 由此可推断（不是对方明说的硬规则）：双方最成功的贡献形态是“真实问题 → 聚焦实现 → 小型回归 → 能追溯的证据”，并非“只能修一行”或“只接受 bug、不接受优化”。持续合并聚焦修复说明此前合作有效，不能据此推导下一个 PR 必然会合并。

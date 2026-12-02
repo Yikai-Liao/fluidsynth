@@ -4,6 +4,26 @@
 
 分支盘点只核对证据和当前源码，没有做全分支构建或性能测量；随后按用户安排完成 N14 的独立修复、三配置 check 与真实 MIDI 对照。其他“历史已复现”不等于本次复现，也没有对 83 分支全部重新证明正确性。当前建议顺序只在 [README](README.md#当前安排) 维护。
 
+## 2026-12-02 增补
+
+只核对了分支、CI 与 PR 状态，没有重审旧条目。上游 `5f606c30`。本节与下文冲突时以本节为准。
+
+| 分支 | head | 状态 |
+|---|---|---|
+| `ci/android-review` | `630b200f` | #1927 review 修正，fork CI 全绿，未进 PR |
+| `ci/android-migration` | `9c8ef52a` | #1927 head（取代下表 d2e16074） |
+| `fix/limiter-fpe-and-exceptions` | `210849b9` | #1925 head |
+| `feat/limiter-runtime-settings` | `69c1a56f` | #1926 head，draft |
+| `fix/limiter-runtime-settings` | `557430d6` | #1926 的早期版本，不再投稿 |
+| `fix/dev-limiter-runtime-settings` | `5ff4e5b4` | #1926 开发历史 |
+| `fix/bank-select-reset` | `eebf9e04` | #1928 head |
+| `fix/exclusive-preset-scope` | `08270066` | N14 投稿准备版，fork CI 全绿，未开 PR |
+| `fix/zero-gain-voices` | `8551cd6d` | N12，fork CI 全绿，未开 PR |
+| `fix/chorus-level-phase` | `5b403852` | N11，fork CI 全绿，未开 PR |
+| `fix/cc121-rpn-nrpn` | `150a0f13` | N01，fork CI 全绿，未开 PR |
+
+`fix/dev-player-track-order`、`perf/dev-midi-track-merge` 的主题已由上游 #1923 合并，不再投稿。
+
 ## 当前远端分支逐项覆盖
 
 已合并主题包括 retained dev 和旧投稿 head；不要求提交 SHA 是上游祖先，squash merge 需按 PR 主题和最终补丁核对。分支名没有 dev 也不代表已准备好投稿。

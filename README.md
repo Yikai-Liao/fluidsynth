@@ -1,33 +1,45 @@
 # FluidSynth fork 待办
 
-更新：2026-11-16（UTC+08）。本次通过 gh 核对上游 master 为 [6d43acdd](https://github.com/FluidSynth/fluidsynth/commit/6d43acddbdb0a8d3f1f3f09f90fa6de3d8938d8f)；最新 release 为 [2.6.2](https://github.com/FluidSynth/fluidsynth/releases/tag/v2.6.2)。fork master 仍为 c7ba7b49，未移动。todo 是独立根历史的文档分支，不合入代码 PR。
+更新：2026-12-02（UTC+08）。上游 master 为 [5f606c30](https://github.com/FluidSynth/fluidsynth/commit/5f606c30)；最新 release 为 [2.6.3](https://github.com/FluidSynth/fluidsynth/releases/tag/v2.6.3)（11-22 发布）。todo 是独立根历史的文档分支，不合入代码 PR。
 
 ## 使用入口
 
 - **贡献方式与双方偏好：** [fluidsynth-contributing skill](.agents/skills/fluidsynth-contributing/SKILL.md)。[依据与全部 PR 索引](.agents/skills/fluidsynth-contributing/references/history.md)只放稳定出处，不重复维护当前队列。
-- **全部分支与遗漏候选：** [分支盘点](branch-inventory.md)，逐项记录 83 个远端分支，并恢复旧 N01–N21 音频问题的入口；分支存在、历史复现和当前可投稿分别判断。
+- **全部分支与遗漏候选：** [分支盘点](branch-inventory.md)，逐项记录远端分支（11-16 的 83 个，12-02 增补 10 个），并恢复旧 N01–N21 音频问题的入口；分支存在、历史复现和当前可投稿分别判断。
 - **复现材料：** [真实 MIDI 验证](evidence/real-midi-20261030/README.md)，保留原来源、哈希和 94-byte 派生夹具，不含整曲／PCM／私有日志。
 - Skill 位于 todo，不会自动出现在代码分支。后续可从 todo worktree 读取；需要全局自动发现时，自行复制完整 skill 目录到 ~/.agents/skills/，再 /reload。这里不改用户全局配置。
 
 ## 当前状态
 
-Yikai-Liao 的 **27 个 PR：26 已合并，#1878 关闭未合并，当前没有开放 PR**。最新两项为 [#1910](https://github.com/FluidSynth/fluidsynth/pull/1910) mixer 连续访问优化和 [#1912](https://github.com/FluidSynth/fluidsynth/pull/1912) LFO 更新方向修复，均获 APPROVED 后合并。#1878 被覆盖更全的 #1871 替代，不重提。最新正式版仍为 2.6.2；维护者在 [#1310](https://github.com/FluidSynth/fluidsynth/issues/1310#issuecomment-6894325944) 说明 LFO 修复将进入 2.6.3，尚未发布。合并与发布、历史 head 的 CI 分开记录。
+Yikai-Liao 共 **31 个 PR：26 已合并，#1878 关闭未合并（被 #1871 替代，不重提），4 个开放**。#1912 已包含在 2.6.3 中。
 
-上游其他 open PR：[#1894 DSP 插值](https://github.com/FluidSynth/fluidsynth/pull/1894)（derselbst）、[#1889 RMIDI](https://github.com/FluidSynth/fluidsynth/pull/1889)、[#1718 POSIX OSAL](https://github.com/FluidSynth/fluidsynth/pull/1718)。不要重复维护者正在做的插值工作。#1897 仍 open 不代表 #1900/#1901 没有合并。
+| PR | 维护者意见 | 现状与下一步 |
+|---|---|---|
+| [#1927](https://github.com/FluidSynth/fluidsynth/pull/1927) Android CI 迁移 | 4 条行内意见、总评 4 项要求，另对 vcpkg 有顾虑但愿意试（[review](https://github.com/FluidSynth/fluidsynth/pull/1927#pullrequestreview-6114605447)，11-30 UTC） | 修正在 `ci/android-review` @ 630b200f（父提交即 PR head 9c8ef52a），fork 上 10 个 workflow 全绿，其中 Android 6 个测试 job 通过。**尚未推到 PR。** 12-02 审查后本地再加 6e74b500：发布 zip 恢复旧包的根目录布局、补一个上传步骤名、恢复维护者给的 AArch32 注释原文；未推、未跑 CI。发布 job 只在 tag 上运行，真实流程未验证。 |
+| [#1925](https://github.com/FluidSynth/fluidsynth/pull/1925) limiter FPE／异常 | Solaris 编译失败；建议删掉测试 | 本地 9352fcec 按建议删测试，PR 只剩一个源文件 +85/−18。trap-on-fpe 下 check 54/54。未推。 |
+| [#1926](https://github.com/FluidSynth/fluidsynth/pull/1926) limiter 运行时设置（draft） | 暂无 | 依赖 #1925。本地 6e77be65 接到 #1925 新 head，生产代码不变，测试改为 C++（`std::isfinite`），check 55/55。未推。已知局限见下。 |
+| [#1928](https://github.com/FluidSynth/fluidsynth/pull/1928) bank select 初值 | ReinholdH 提到 #1092，11-25 已回复；维护者未 review | CI 无失败项。等待，不催。 |
+
+#1926 的已知局限（Codex 审查，未改）：开关 limiter 会在渲染线程分配／释放内存；开关瞬间可能有爆音；启用失败时设置函数仍返回成功；每次改一项都会重读并入队七项；事件队列满时更新会丢失。正式转 ready 前写进正文。
+
+上游变化：[#1923](https://github.com/FluidSynth/fluidsynth/pull/1923)（rayw-lab）12-01（UTC）合并，按 tick 合并跨轨事件，修复 #1866，也采纳了我们评论里的 heap 建议。因此 fix/dev-player-track-order、perf/dev-midi-track-merge 的主题已由上游完成，不再投稿。fix/dev-midi-tempo-drift、fix/dev-player-control 与它有重叠，恢复前要在新 master 上重新确认。其他开放 PR：#1894（维护者在做 DSP 插值，不要重复投稿）、#1889、#1718、dependabot #1932。
 
 ## 当前安排
 
-现有 PR 已处理完；本次按用户安排保存了 N14 独立修复分支，尚未新开 PR。重新检查远端分支、100 个旧分支归档、旧 F/N 审计和性能报告后，建议如下。这里是下一轮工作的建议顺序，不代表恢复所有暂缓任务。
+1. 用户确认后推送 #1927、#1925、#1926，并回复各条 review。
+2. 等 #1925 合并，再把 #1926 rebase 到 master、转 ready。
+3. 以下分支 11-25 已基于 5500b607（2.6.3 标签后一个提交）整理为单提交，fork CI 全绿，尚未开 PR，也未经用户 review：
 
-| 建议顺序 | 主题与现有材料 | 为什么值得做／完成投稿前缺什么 |
-|---|---|---|
-| **N14 已保存独立修复** | [fix/dev-exclusive-preset-scope](https://github.com/Yikai-Liao/fluidsynth/tree/fix/dev-exclusive-preset-scope) @ 5809d164，基于 6d43acdd | 内部 preset 回调统一提供实际来源，voice 保存 SoundFont ID／bank／program，排他匹配限定同一来源。生产 +33/−4，聚焦回归 98 行；待用户 review，尚未提 PR，远端 CI 待核对 |
-| **性能首选复测：perf/iir-coeff-double @ e3341732** | 小型系数提升，历史生产 +12/−2；与已合并 #1867 的系数复用不同 | 无新索引／持久状态；历史 909.mid 渲染循环约降 4.1%，当前源码仍在 sample 循环使用 IIR_COEFF_T。需核对当前 GCC/Clang 汇编、float/double、多曲目完整进程收益和 fast-math 误差，不能照搬旧数字 |
-| **性能第二候选：perf/mixer-gain @ 8ff0c280** | 与 perf/mixer-stable-amp 同一稳定增益思路，含聚焦测试 | 旧普通 MIDI 有约 1.8%–3.0% GCC double 完整进程收益；#1910 已改变同一循环的向量化，必须先测新增分支的边际收益。复用已合并 test_rvoice_mixer，不能重复新增文件或恢复旧块下标 |
-| **值得恢复调查：N12／N11** | 主增益零后恢复仍丢音；chorus level setter 重置相位；两者均只有旧诊断，未有独立修复 | N12 另有 Qsynth v1.0.6 的 Master Gain 真实调用链，不能漏掉后续补充，也不能当现场复现；N11 属默认 chorus 的宿主实时控制。先验证新上游及真实操作路径、契约与修复成本，再决定是否超过已有修复候选 |
-| **已有分支的修复后备** | fix/dev-initial-rate-iir-table、fix/dev-mono-cc123-sustain、fix/dev-short-loop-interpolation | 分别是 JACK 启动换率、显式 Mono＋note-cut=2、短循环音色条件；有现成补丁和历史回归，仍需当前复现及实际素材。短循环和维护者 #1894 有区域重叠，先沟通范围 |
+| 分支 | 主题 |
+|---|---|
+| fix/exclusive-preset-scope @ 08270066 | N14：换 preset 后旧尾音被误截断 |
+| fix/zero-gain-voices @ 8551cd6d | N12：主增益为零时按住的音被裁掉 |
+| fix/chorus-level-phase @ 5b403852 | N11：改 chorus level 时相位被重置 |
+| fix/cc121-rpn-nrpn @ 150a0f13 | N01：CC121 清掉 RPN／NRPN 参数；N01 原结论是自然素材命中少 |
 
-N14 已按用户安排完成独立开发分支，下一步先 review 此补丁。GCC Debug float／double、Clang Debug double 的 check 各 55/55；最终回归原版失败、修复通过。真实 Tegridy MIDI＋原哈希 MS Basic：完整曲目观测到的跨 preset 截断从 10 次降为 0，同 preset 截断保留；Etude／GM_Roland 负控 PCM 逐位相同。[本次验证摘要](evidence/exclusive-preset-scope-20261116/results.json)保留源码、输入身份与 PCM 结果。若另选性能工作，先独立复测 IIR 系数提升，再测稳定增益。不以“当前没有 open PR”作为批量投稿理由。其余候选及暂缓理由见[完整盘点](branch-inventory.md)。
+N14 旧开发版（fix/dev-exclusive-preset-scope @ 5809d164）的真实 MIDI 验证：跨 preset 截断 10 次降为 0，同 preset 截断保留，负控 PCM 逐位相同；见[验证摘要](evidence/exclusive-preset-scope-20261116/results.json)。没有找到投稿准备版重跑这组验证的记录。
+
+4. 性能候选（perf/iir-coeff-double、perf/mixer-gain）仍需在新 master 上重测，旧数字不沿用。其余候选见[完整盘点](branch-inventory.md)。
 
 ## 已合并：mixer sample-relative indexing（#1910）
 
@@ -68,7 +80,7 @@ N14 已按用户安排完成独立开发分支，下一步先 review 此补丁�
 
 | 主题／分支 | 条件、状态与取舍 |
 |---|---|
-| N14、perf/iir-coeff-double、perf/mixer-gain | 见上方新建议顺序与分支盘点；#1910/#1912 已合并，不再作为阻塞项 |
+| N14、perf/iir-coeff-double、perf/mixer-gain | 见上方当前安排与分支盘点；#1910/#1912 已合并，不再作为阻塞项 |
 | fix/dev-mono-cc123-sustain @ d0b0510e | 需显式 Mono＋note-cut=2；默认 Poly 负控不变，后放 |
 | fix/dev-reverb-reset-history @ e33ce9f6、fix/dev-lexverb-zero-room-reset @ f61728df | 非默认引擎／设置，真实路径差异很小，无听感验证，后放 |
 | perf/iir-stable-block @ 707b52d6 | 统一 float/double W4，生产 +39/−5；不是已合并 #1867。MPFR 与 micro 历史验证保留，最终最小回归、PCM、普通 MIDI 端到端收益仍需复核；与 perf/iir-steady-loop 同区域方案择一，不自动恢复投稿 |
@@ -77,9 +89,9 @@ N14 已按用户安排完成独立开发分支，下一步先 review 此补丁�
 | perf/iir-coeff-double、perf/iir-steady-loop、perf/reverb-delay-size、perf/reverb-idle-skip、perf/chorus-idle-skip | fork 性能实验，旧组合结果不作为当前独立收益；idle-skip 要保留引擎相位、DC 偏置与尾音约束 |
 | perf/dev-channel-voice-index、perf/dev-exclusive-*、perf/dev-finished-voice-owner*、perf/dev-mixer-finished-index、perf/dev-lowest-free-voice、perf/dev-same-key-event-batch | 保留索引／位图／owner／批处理实验；需普通 MIDI 显著可重复端到端收益，不用 Black MIDI 或局部扫描次数替代；exclusive standalone 另有每 synth 8 KiB 成本 |
 | fix/dev-breath-sync-reset、fix/dev-fixed-velocity-zero、fix/dev-initial-rate-iir-table | 特殊启用条件／音色或 JACK 启动换率；继续低优先级，不因改动小排到前面 |
-| fix/dev-player-control、fix/dev-player-track-order、perf/dev-midi-track-merge、F35 | 用户明确暂缓；排序／seek 与 heap 是备选方案，不能重复算两项修复 |
+| fix/dev-player-control、F35 | 用户明确暂缓；跨轨排序已由上游 #1923 完成 |
 | refactor/dev-dls-boundaries、refactor/dev-dls-boundaries-minimal | 两版与完整历史都保留；按 #1882 意见后放，不把 13 个审计条目直接排成 13 个 PR |
-| ci/dev-android-migration、ci/dev-android-developer-probe | 等用户有空 review；不是继续补实现或催审的指令 |
+| ci/dev-android-developer-probe | 独立 probe，暂不推进；迁移本身见 #1927 |
 | ci/dev-windows-build | 用户决定以后再说，先接受现有 CI 速度 |
 
 此前被一行概括的并发初始化、MIDI 边界、短循环、采样 guard-frame、资源释放，以及完全漏列的 fix/dev-midi-tempo-drift，现均逐分支列入[盘点](branch-inventory.md)。tempo drift 与暂停／排序不同，但仍涉及播放器时钟和 tempo API；恢复前单独决定范围，不自动解除播放器暂缓。F13/F14/F18/F30/F39 等旧内存安全发现须按当前源码重查，旧 ASan 报告不是本次重现；F12 两个边界修复已由 #1900/#1901 合并；SDL3 的 #1893 只覆盖部分问题，不能整包勾完。安全问题按最新 SECURITY.md 处理。
