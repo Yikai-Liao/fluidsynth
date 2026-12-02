@@ -10,10 +10,10 @@
 
 | 分支 | head | 状态 |
 |---|---|---|
-| `ci/android-review` | `630b200f` | #1927 review 修正，fork CI 全绿，未进 PR |
-| `ci/android-migration` | `9c8ef52a` | #1927 head（取代下表 d2e16074） |
-| `fix/limiter-fpe-and-exceptions` | `210849b9` | #1925 head |
-| `feat/limiter-runtime-settings` | `69c1a56f` | #1926 head，draft |
+| `ci/android-review` | `630b200f` | #1927 review 修正，已包含在 PR 中 |
+| `ci/android-migration` | `6e74b500` | #1927 head（取代下表 d2e16074） |
+| `fix/limiter-fpe-and-exceptions` | `9352fcec` | #1925 head |
+| `feat/limiter-runtime-settings` | `6e77be65` | #1926 head，draft |
 | `fix/limiter-runtime-settings` | `557430d6` | #1926 的早期版本，不再投稿 |
 | `fix/dev-limiter-runtime-settings` | `5ff4e5b4` | #1926 开发历史 |
 | `fix/bank-select-reset` | `eebf9e04` | #1928 head |

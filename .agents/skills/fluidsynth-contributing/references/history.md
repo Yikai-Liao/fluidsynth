@@ -1,6 +1,6 @@
 # 贡献历史与偏好依据
 
-首次完整核对：2026-11-09（UTC+08），上游 master `8210cb1b`。增量历史核对：2026-11-14（UTC+08），上游 master `3ac3b3b4c3e236b0f850b374a3dd36f632341550`；2026-11-16 补核 #1910/#1912 合并与 #1310 反馈；2026-12-02 补读 #1925–#1928 的 review，上游 master `5f606c30`。
+首次完整核对：2026-11-09（UTC+08），上游 master `8210cb1b`。增量历史核对：2026-11-14（UTC+08），上游 master `3ac3b3b4c3e236b0f850b374a3dd36f632341550`；2026-11-16 补核 #1910/#1912 合并与 #1310 反馈；2026-12-02 补读 #1925–#1928 及他人 #1923 的 review，上游 master `5f606c30`。
 
 ## 覆盖范围
 
@@ -31,6 +31,10 @@
 | [derselbst：向量化 #1910](https://github.com/FluidSynth/fluidsynth/pull/1910#pullrequestreview-5893812978) | 感谢 Godbolt 示例便于亲自试验；缩小 start_block 类型或提升乘法到 size_t 可使 GCC 向量化，但 MSVC 仍报 reason 1200；“I will buy your pointer-offset trick”，要求补入 PR 描述 | 提供可操作的最小编译示例，解释跨编译器取舍；索引乘法溢出顾虑是其推测，不是已证实根因。类型变更是诊断实验，不是要求采用的实现；认可方案不等于 APPROVED 或已合并 |
 | [derselbst：buf 断言 #1910](https://github.com/FluidSynth/fluidsynth/pull/1910#discussion_r4565307518)、[dsp_buf 断言](https://github.com/FluidSynth/fluidsynth/pull/1910#discussion_r4565352933) | 先偏移指针，再检查字节边界对齐；删除第二条冗余断言 | 断言应验证实际用于 SIMD 的指针，不只验证变换前的输入；不以更多重复检查代替正确检查位置 |
 | [derselbst：缩容 #1909](https://github.com/FluidSynth/fluidsynth/pull/1909#pullrequestreview-5861837284) | “Nice finding in legacy code!”；合并前稍调测试注释措辞 | 肯定这次旧代码修复；没有给出通用措辞规则，不从这句肯定推导所有宿主场景都优先 |
+| [derselbst：limiter #1925](https://github.com/FluidSynth/fluidsynth/pull/1925#pullrequestreview-6109041300) | “it essentially only tests foreign code”，倾向删掉测试；一般不愿替别人的代码打补丁，但上游已知问题数月未修，所以接受 | 测试针对自己的行为；绕过第三方 bug 要说明上游 issue 和未修状态。是一次个案，不是禁止此类补丁或测试 |
+| [derselbst：Android CI #1927](https://github.com/FluidSynth/fluidsynth/pull/1927#pullrequestreview-6114605447)、[libc++](https://github.com/FluidSynth/fluidsynth/pull/1927#discussion_r4741184618) | 欢迎 CTest 集成；担心 vcpkg 源码包从镜像消失，但“give the vcpkg approach a try”；不分发 NDK／SDK 自带的库；要求 `::error::`、发布步骤和 cmake／pkg-config 文件 | 外包给工具的构建要兼顾本地可复现和维护成本；libc++ 是明确的长期目标，其余为本 PR 的具体要求 |
+| [derselbst：AArch32 #1927](https://github.com/FluidSynth/fluidsynth/pull/1927#discussion_r4742965337)、[cmake](https://github.com/FluidSynth/fluidsynth/pull/1927#discussion_r4741870463)、[上传步骤名](https://github.com/FluidSynth/fluidsynth/pull/1927#discussion_r4742611113) | 给出探测代码；非惯用写法要注释原因；步骤要有名字 | 照用给出的代码；日志要让人一眼看懂 |
+| [derselbst：播放器 #1923（rayw-lab 的 PR）](https://github.com/FluidSynth/fluidsynth/pull/1923#discussion_r4739988803)、[栈](https://github.com/FluidSynth/fluidsynth/pull/1923#discussion_r4740020276)、[测试常量](https://github.com/FluidSynth/fluidsynth/pull/1923#discussion_r4740078374)、[FPE](https://github.com/FluidSynth/fluidsynth/pull/1923#discussion_r4758293722) | 不要魔法数字；不在栈上放 1024 字节数组；测试用枚举常量；消除有符号比较警告；FPE 陷阱下的失败要修 | 对他人 PR 的评审，作为风格参考；合并前他用旧 bug 报告里的 MIDI 试听回归 |
 | [贡献规范](https://github.com/FluidSynth/fluidsynth/blob/master/CONTRIBUTING.md)、[安全披露反馈 #1897](https://github.com/FluidSynth/fluidsynth/issues/1897#issuecomment-6581824492) | 要动机、可复现问题、诚实披露 AI／最好精确模型；反对未报告便公开 CVE，不会被迫立刻发版 | 人工复核与负责披露是贡献条件；新漏洞按 SECURITY.md 私下报告 |
 
 公开往返也包括这些正向例子：#1856 中我们先比较方案、询问约束再实现；#1879 按评审补齐 CC120 同类入口；#1884 配合维护者分支集成；#1889 给出三个具体简化点，而不是要求整块重写。#1866 的跨轨 merge 建议技术上得到认可，但用户后来决定暂缓，技术成立不等于当前应推进。
@@ -46,6 +50,7 @@
 - 保留 dev 历史，本地自查完成才整理干净 PR 分支；测试也要最小、贴合既有结构；正文简短、如实披露 AI；DLS 后放，Android 等用户 review，Windows CI 以后再说。
 - 2026-11-09 追加：todo 文档精简，不堆分析报告和会话流水；注释贴合邻近代码，不写防御性说明，原注释够用则保留。当前队列只写根 README，历史细节用固定提交回查。
 - 2026-11-14 处理 #1910 review：用户要求先翻译与展示拟议改法，确认后落地；实际在原 head 后新增普通修正提交并普通 push。随后明确阶段边界：首次投稿尽量只领先最新上游一个提交，维护者尚未 review 时可以 force push 覆盖整理；维护者做过 review 后，修正追加普通提交，不再 force push。此处是用户的历史管理要求，不归因为维护者偏好。
+- 2026-12-02 处理 #1925–#1927 review：用户要求审查时不只看有没有漏，还要看是否最小改动、是否简洁、要向作者说明哪些局限；并先看 diff 链接，确认后才推送和评论。
 
 ## 用户 PR 索引（12 月 2 日共 31 个，26 merged、1 closed/unmerged、4 open）
 

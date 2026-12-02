@@ -15,18 +15,18 @@ Yikai-Liao 共 **31 个 PR：26 已合并，#1878 关闭未合并（被 #1871 �
 
 | PR | 维护者意见 | 现状与下一步 |
 |---|---|---|
-| [#1927](https://github.com/FluidSynth/fluidsynth/pull/1927) Android CI 迁移 | 4 条行内意见、总评 4 项要求，另对 vcpkg 有顾虑但愿意试（[review](https://github.com/FluidSynth/fluidsynth/pull/1927#pullrequestreview-6114605447)，11-30 UTC） | 修正在 `ci/android-review` @ 630b200f（父提交即 PR head 9c8ef52a），fork 上 10 个 workflow 全绿，其中 Android 6 个测试 job 通过。**尚未推到 PR。** 12-02 审查后本地再加 6e74b500：发布 zip 恢复旧包的根目录布局、补一个上传步骤名、恢复维护者给的 AArch32 注释原文；未推、未跑 CI。发布 job 只在 tag 上运行，真实流程未验证。 |
-| [#1925](https://github.com/FluidSynth/fluidsynth/pull/1925) limiter FPE／异常 | Solaris 编译失败；建议删掉测试 | 本地 9352fcec 按建议删测试，PR 只剩一个源文件 +85/−18。trap-on-fpe 下 check 54/54。未推。 |
-| [#1926](https://github.com/FluidSynth/fluidsynth/pull/1926) limiter 运行时设置（draft） | 暂无 | 依赖 #1925。本地 6e77be65 接到 #1925 新 head，生产代码不变，测试改为 C++（`std::isfinite`），check 55/55。未推。已知局限见下。 |
+| [#1927](https://github.com/FluidSynth/fluidsynth/pull/1927) Android CI 迁移 | 4 条行内意见、总评 4 项要求，对 vcpkg 有顾虑但愿意试（[review](https://github.com/FluidSynth/fluidsynth/pull/1927#pullrequestreview-6114605447)，11-30 UTC） | 12-02 已推送 6e74b500（在 630b200f 上恢复旧 zip 布局、补步骤名、用回维护者的 AArch32 注释）并逐条回复。fork Android 6 个构建／测试 job 通过；发布 job 只在 tag 上运行，未真实跑过。等维护者。 |
+| [#1925](https://github.com/FluidSynth/fluidsynth/pull/1925) limiter FPE／异常 | Solaris 编译失败；建议删掉测试 | 12-02 已推送 9352fcec（删测试，只剩一个源文件 +85/−18）并回复。trap-on-fpe 下 check 54/54。等维护者。 |
+| [#1926](https://github.com/FluidSynth/fluidsynth/pull/1926) limiter 运行时设置（draft） | 暂无 | 依赖 #1925。12-02 force push 到 6e77be65：生产代码不变，测试改为 C++，check 55/55，fork Solaris 通过；局限已写入正文。 |
 | [#1928](https://github.com/FluidSynth/fluidsynth/pull/1928) bank select 初值 | ReinholdH 提到 #1092，11-25 已回复；维护者未 review | CI 无失败项。等待，不催。 |
 
-#1926 的已知局限（Codex 审查，未改）：开关 limiter 会在渲染线程分配／释放内存；开关瞬间可能有爆音；启用失败时设置函数仍返回成功；每次改一项都会重读并入队七项；事件队列满时更新会丢失。正式转 ready 前写进正文。
+#1926 的已知局限（Codex 审查，未改）：开关 limiter 会在渲染线程分配／释放内存；开关瞬间可能有爆音；启用失败时设置函数仍返回成功；每次改一项都会重读并入队七项；事件队列满时更新会丢失。主要项已写入 PR 正文。
 
 上游变化：[#1923](https://github.com/FluidSynth/fluidsynth/pull/1923)（rayw-lab）12-01（UTC）合并，按 tick 合并跨轨事件，修复 #1866，也采纳了我们评论里的 heap 建议。因此 fix/dev-player-track-order、perf/dev-midi-track-merge 的主题已由上游完成，不再投稿。fix/dev-midi-tempo-drift、fix/dev-player-control 与它有重叠，恢复前要在新 master 上重新确认。其他开放 PR：#1894（维护者在做 DSP 插值，不要重复投稿）、#1889、#1718、dependabot #1932。
 
 ## 当前安排
 
-1. 用户确认后推送 #1927、#1925、#1926，并回复各条 review。
+1. 等维护者对 #1925、#1927 的回复，不催。
 2. 等 #1925 合并，再把 #1926 rebase 到 master、转 ready。
 3. 以下分支 11-25 已基于 5500b607（2.6.3 标签后一个提交）整理为单提交，fork CI 全绿，尚未开 PR，也未经用户 review：
 
