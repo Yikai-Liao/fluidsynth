@@ -81,8 +81,6 @@ struct fluid_revmodel_dattorro : public _fluid_revmodel_t
     fluid_reverb_allpass<float, FLUID_REVERB_ALLPASS_SCHROEDER> tank_ap[4];
     // delay between the decay diffusions in each tank, with damping filters in the feedback path
     fluid_reverb_delay_line<float> tank_delay[4];
-    // readout tap positions in the delay lines and allpass filters for producing the output, 7 per channel
-    std::array<int, 7*2> taps;
 
     explicit fluid_revmodel_dattorro(fluid_real_t sample_rate);
     ~fluid_revmodel_dattorro() override;
@@ -95,8 +93,22 @@ struct fluid_revmodel_dattorro : public _fluid_revmodel_t
     int samplerate_change(fluid_real_t sample_rate) override;
 
 private:
+    static constexpr int taps_per_channel = 7;
+
+    struct output_tap
+    {
+        const fluid_reverb_delay_line<float> *delay;
+        float time_seconds;
+    };
+
+    int max_block_size;
+    std::array<int, 2 * taps_per_channel> tap_offsets;
+    std::array<output_tap, 2 * taps_per_channel> output_taps() const;
     void setup();
     void update();
+
+    template<bool MIX>
+    void process_block(const fluid_real_t *in, fluid_real_t *left_out, fluid_real_t *right_out, int sample_count);
 
     template<bool MIX>
     void process(const fluid_real_t *in, fluid_real_t *left_out, fluid_real_t *right_out);

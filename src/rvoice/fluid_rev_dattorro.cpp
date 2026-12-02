@@ -19,7 +19,9 @@
  */
 
 #include "fluid_rev_dattorro.h"
+#include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 
 // fluidsynth's convenience wet scale factor
@@ -54,54 +56,88 @@ constexpr double DATTORRO_DELAY_S[] =
     3163 / DATTORRO_SAMPLE_RATE // delay between right decay diffusion 2 to left diffusion 1
 };
 
-// Output tap positions in seconds as shown in table 2
-constexpr float DATTORRO_TAP_S[] =
-{
-    // left taps
-     266 / DATTORRO_SAMPLE_RATE,
-    2974 / DATTORRO_SAMPLE_RATE,
-    1913 / DATTORRO_SAMPLE_RATE,
-    1996 / DATTORRO_SAMPLE_RATE,
-    1990 / DATTORRO_SAMPLE_RATE,
-     187 / DATTORRO_SAMPLE_RATE,
-    1066 / DATTORRO_SAMPLE_RATE,
-
-    // right taps
-     353 / DATTORRO_SAMPLE_RATE,
-    3627 / DATTORRO_SAMPLE_RATE,
-    1228 / DATTORRO_SAMPLE_RATE,
-    2673 / DATTORRO_SAMPLE_RATE,
-    2111 / DATTORRO_SAMPLE_RATE,
-     335 / DATTORRO_SAMPLE_RATE,
-     121 / DATTORRO_SAMPLE_RATE
-};
-
 static int fluid_dattorro_seconds_to_samples(float seconds, fluid_real_t sample_rate)
 {
     int length = static_cast<int>(seconds * sample_rate + 0.5f);
     return std::max(length, 1); // prevent zero length delay lines
 }
 
-static float fluid_dattorro_read_tap(const fluid_reverb_delay_line<float> &delay, int tap)
+/* Return the contiguous span from a cursor-relative offset within one ring. */
+template<typename delay_t>
+static auto fluid_dattorro_delay_span(delay_t &delay, int offset)
 {
-    int size = delay.size();
-    if(size <= 0)
-    {
-        return 0.0f;
-    }
-
-    int index = delay.line_out + tap;
-    /* DATTORRO_TAP_S yields taps in [0, size), so the index needs at most one wrap. */
-    if(index >= size)
-    {
-        index -= size;
-    }
-    return delay.line[index];
+    const int size = delay.size();
+    const int position = delay.line_out + offset;
+    const int index = position < size ? position : position - size;
+    return std::pair{delay.line.data() + index, size - index};
 }
 
-static float fluid_dattorro_read_tap(const fluid_reverb_allpass<float> &ap, int tap)
+/* Pair samples with the delay line and return the next cursor. */
+template<typename operation_t>
+static int fluid_dattorro_apply_delay(fluid_reverb_delay_line<float> &delay, float *samples,
+                                     int sample_count, operation_t apply)
 {
-    return fluid_dattorro_read_tap(ap.delay, tap);
+    for(int processed = 0; processed < sample_count;)
+    {
+        const auto [delayed, available] = fluid_dattorro_delay_span(delay, processed);
+        const int span_count = std::min(sample_count - processed, available);
+        for(int i = 0; i < span_count; ++i)
+        {
+            apply(samples[processed + i], delayed[i]);
+        }
+        processed += span_count;
+    }
+    const int next_position = delay.line_out + sample_count;
+    return next_position < delay.size() ? next_position : next_position - delay.size();
+}
+
+/* Exchange the input block with the delayed block. */
+static void fluid_dattorro_delay_block(fluid_reverb_delay_line<float> &delay, float *samples, int sample_count)
+{
+    const int next_position = fluid_dattorro_apply_delay(delay, samples, sample_count, [](float &input, float &delayed)
+    {
+        std::swap(input, delayed);
+    });
+    delay.set_single_tap_position(next_position);
+    delay.set_last_output(samples[sample_count - 1]);
+}
+
+/* Apply a Schroeder allpass to a block. */
+static void fluid_dattorro_allpass_block(fluid_reverb_allpass<float> &allpass, float *samples, int sample_count)
+{
+    const float feedback = allpass.get_feedback();
+    const int next_position = fluid_dattorro_apply_delay(allpass.delay, samples, sample_count, [feedback](float &input, float &delayed)
+    {
+        const float delay_input = input + delayed * feedback;
+        input = delayed - delay_input * feedback;
+        delayed = delay_input;
+    });
+    allpass.set_index(next_position);
+    allpass.set_last_output(samples[sample_count - 1]);
+}
+
+/* Bind the output taps in Table 2 to their delay lines. */
+inline std::array<fluid_revmodel_dattorro::output_tap, 2 * fluid_revmodel_dattorro::taps_per_channel>
+fluid_revmodel_dattorro::output_taps() const
+{
+    return {{
+        // Left output
+        {&tank_delay[2],     266 / DATTORRO_SAMPLE_RATE},
+        {&tank_delay[2],    2974 / DATTORRO_SAMPLE_RATE},
+        {&tank_ap[3].delay, 1913 / DATTORRO_SAMPLE_RATE},
+        {&tank_delay[3],    1996 / DATTORRO_SAMPLE_RATE},
+        {&tank_delay[0],    1990 / DATTORRO_SAMPLE_RATE},
+        {&tank_ap[1].delay,  187 / DATTORRO_SAMPLE_RATE},
+        {&tank_delay[1],    1066 / DATTORRO_SAMPLE_RATE},
+        // Right output
+        {&tank_delay[0],     353 / DATTORRO_SAMPLE_RATE},
+        {&tank_delay[0],    3627 / DATTORRO_SAMPLE_RATE},
+        {&tank_ap[1].delay, 1228 / DATTORRO_SAMPLE_RATE},
+        {&tank_delay[1],    2673 / DATTORRO_SAMPLE_RATE},
+        {&tank_delay[2],    2111 / DATTORRO_SAMPLE_RATE},
+        {&tank_ap[3].delay,  335 / DATTORRO_SAMPLE_RATE},
+        {&tank_delay[3],     121 / DATTORRO_SAMPLE_RATE}
+    }};
 }
 
 fluid_revmodel_dattorro::fluid_revmodel_dattorro(fluid_real_t sample_rate)
@@ -128,9 +164,11 @@ void fluid_revmodel_dattorro::setup()
 {
     predelay.set_buffer(fluid_dattorro_seconds_to_samples(DATTORRO_PREDELAY_S, cached_sample_rate));
 
+    max_block_size = std::min(FLUID_BUFSIZE, predelay.size());
     for(int i = 0; i < 4; ++i)
     {
         input_ap[i].set_buffer(fluid_dattorro_seconds_to_samples(DATTORRO_DELAY_S[i], cached_sample_rate));
+        max_block_size = std::min(max_block_size, input_ap[i].delay.size());
     }
     input_ap[0].set_feedback(DATTORRO_INPUT_DIFFUSION1);
     input_ap[1].set_feedback(DATTORRO_INPUT_DIFFUSION1);
@@ -141,15 +179,25 @@ void fluid_revmodel_dattorro::setup()
     {
         tank_ap[i].set_buffer(fluid_dattorro_seconds_to_samples(DATTORRO_DELAY_S[4 + i * 2], cached_sample_rate));
         tank_delay[i].set_buffer(fluid_dattorro_seconds_to_samples(DATTORRO_DELAY_S[5 + i * 2], cached_sample_rate));
+        max_block_size = std::min({max_block_size, tank_ap[i].delay.size(), tank_delay[i].size()});
     }
     tank_ap[0].set_feedback(DATTORRO_DECAY_DIFFUSION1);
     tank_ap[1].set_feedback(DATTORRO_DECAY_DIFFUSION2);
     tank_ap[2].set_feedback(DATTORRO_DECAY_DIFFUSION1);
     tank_ap[3].set_feedback(DATTORRO_DECAY_DIFFUSION2);
 
-    for(size_t i = 0; i < taps.size(); ++i)
+    const auto taps = output_taps();
+    for(int i = 0; i < 2 * taps_per_channel; ++i)
     {
-        taps[i] = fluid_dattorro_seconds_to_samples(DATTORRO_TAP_S[i], cached_sample_rate);
+        const int size = taps[i].delay->size();
+        // The scalar readout uses the cursor after advancing by one sample.
+        tap_offsets[i] = 1 + fluid_dattorro_seconds_to_samples(taps[i].time_seconds, cached_sample_rate);
+        const int offset = tap_offsets[i] % size;
+        // Offset zero reads the current write. Older taps must stay outside the write window.
+        if(offset != 0)
+        {
+            max_block_size = std::min({max_block_size, offset, size - offset});
+        }
     }
 
     reset();
@@ -180,69 +228,103 @@ void fluid_revmodel_dattorro::processreplace(const fluid_real_t *in, fluid_real_
 template<bool MIX>
 void fluid_revmodel_dattorro::process(const fluid_real_t *in, fluid_real_t *left_out, fluid_real_t *right_out)
 {
-    auto bandwidth_lpf_local = predelay.damping;
-    auto damp_lpf_left_local = tank_delay[0].damping;
-    auto damp_lpf_right_local = tank_delay[2].damping;
-
-    for(int i = 0; i < FLUID_BUFSIZE; ++i)
+    for(int offset = 0; offset < FLUID_BUFSIZE; offset += max_block_size)
     {
-        float input = static_cast<float>(in[i]) * DATTORRO_TRIM;
-        float pre = predelay.process(input);
-        float bandwidth_filtered = bandwidth_lpf_local.process(pre);
+        const int sample_count = std::min(max_block_size, FLUID_BUFSIZE - offset);
+        process_block<MIX>(in + offset, left_out + offset, right_out + offset, sample_count);
+    }
+}
 
-        float split = input_ap[0].process(bandwidth_filtered);
-        split = input_ap[1].process(split);
-        split = input_ap[2].process(split);
-        split = input_ap[3].process(split);
-
-        float left = split + static_cast<float>(decay) * tank_delay[3].get_last_output();
-        left = tank_ap[0].process(left);
-        left = tank_delay[0].process(left);
-        float damp_left_filtered = damp_lpf_left_local.process(left);
-        left = tank_ap[1].process(static_cast<float>(decay) * damp_left_filtered);
-        left = tank_delay[1].process(left);
-
-        float right = split + static_cast<float>(decay) * tank_delay[1].get_last_output();
-        right = tank_ap[2].process(right);
-        right = tank_delay[2].process(right);
-        float damp_right_filtered = damp_lpf_right_local.process(right);
-        right = tank_ap[3].process(static_cast<float>(decay) * damp_right_filtered);
-        right = tank_delay[3].process(right);
-
-        float out_left = fluid_dattorro_read_tap(tank_delay[2], taps[0])
-                         + fluid_dattorro_read_tap(tank_delay[2], taps[1])
-                         - fluid_dattorro_read_tap(tank_ap[3], taps[2])
-                         + fluid_dattorro_read_tap(tank_delay[3], taps[3])
-                         - fluid_dattorro_read_tap(tank_delay[0], taps[4])
-                         - fluid_dattorro_read_tap(tank_ap[1], taps[5])
-                         - fluid_dattorro_read_tap(tank_delay[1], taps[6]);
-
-        float out_right = fluid_dattorro_read_tap(tank_delay[0], taps[7])
-                          + fluid_dattorro_read_tap(tank_delay[0], taps[8])
-                          - fluid_dattorro_read_tap(tank_ap[1], taps[9])
-                          + fluid_dattorro_read_tap(tank_delay[1], taps[10])
-                          - fluid_dattorro_read_tap(tank_delay[2], taps[11])
-                          - fluid_dattorro_read_tap(tank_ap[3], taps[12])
-                          - fluid_dattorro_read_tap(tank_delay[3], taps[13]);
-
-        fluid_real_t mix_left = out_left * wet1 + out_right * wet2;
-        fluid_real_t mix_right = out_right * wet1 + out_left * wet2;
-
-        if(MIX)
-        {
-            left_out[i] += mix_left;
-            right_out[i] += mix_right;
-        }
-        else
-        {
-            left_out[i] = mix_left;
-            right_out[i] = mix_right;
-        }
+/* Process the input diffusion, tank stages and output taps for one block. */
+template<bool MIX>
+void fluid_revmodel_dattorro::process_block(const fluid_real_t *in, fluid_real_t *left_out, fluid_real_t *right_out,
+                                          int sample_count)
+{
+    float left[FLUID_BUFSIZE];
+    float right[FLUID_BUFSIZE];
+    auto bandwidth_filter = predelay.damping;
+    float last_delayed_sample = 0.0f;
+    const int next_position = fluid_dattorro_apply_delay(predelay, left, sample_count, [&](float &sample, float &delayed)
+    {
+        last_delayed_sample = delayed;
+        sample = bandwidth_filter.process(delayed);
+        delayed = static_cast<float>(*in++) * DATTORRO_TRIM;
+    });
+    predelay.set_single_tap_position(next_position);
+    predelay.set_last_output(last_delayed_sample);
+    predelay.damping = bandwidth_filter;
+    for(auto &allpass : input_ap)
+    {
+        fluid_dattorro_allpass_block(allpass, left, sample_count);
     }
 
-    predelay.damping = bandwidth_lpf_local;
-    tank_delay[0].damping = damp_lpf_left_local;
-    tank_delay[2].damping = damp_lpf_right_local;
+    const float decay_gain = static_cast<float>(decay);
+    // The left tank reads the preceding right output. The right tank reads the current left output.
+    const auto add_feedback = [decay_gain](float &input, float delayed)
+    {
+        input += decay_gain * delayed;
+    };
+    std::copy_n(left, sample_count, right);
+    fluid_dattorro_apply_delay(tank_delay[1], right, sample_count, add_feedback);
+    add_feedback(left[0], tank_delay[3].get_last_output());
+    fluid_dattorro_apply_delay(tank_delay[3], left + 1, sample_count - 1, add_feedback);
+
+    const auto process_tank_stage = [&](int stage)
+    {
+        fluid_dattorro_allpass_block(tank_ap[stage], left, sample_count);
+        fluid_dattorro_allpass_block(tank_ap[stage + 2], right, sample_count);
+        fluid_dattorro_delay_block(tank_delay[stage], left, sample_count);
+        fluid_dattorro_delay_block(tank_delay[stage + 2], right, sample_count);
+    };
+    process_tank_stage(0);
+
+    auto left_damping = tank_delay[0].damping;
+    auto right_damping = tank_delay[2].damping;
+    for(int i = 0; i < sample_count; ++i)
+    {
+        left[i] = decay_gain * left_damping.process(left[i]);
+        right[i] = decay_gain * right_damping.process(right[i]);
+    }
+    tank_delay[0].damping = left_damping;
+    tank_delay[2].damping = right_damping;
+
+    process_tank_stage(1);
+
+    const auto taps = output_taps();
+    const auto sum_channel_taps = [&](float *out, int first_tap)
+    {
+        int offset = 0;
+        while(offset < sample_count)
+        {
+            const float *tap_samples[taps_per_channel];
+            int span_count = sample_count - offset;
+            // End the span at the first tap that wraps.
+            for(int i = 0; i < taps_per_channel; ++i)
+            {
+                const int tap_index = first_tap + i;
+                const auto [samples, length] =
+                    fluid_dattorro_delay_span(*taps[tap_index].delay, tap_offsets[tap_index] - sample_count + offset);
+                tap_samples[i] = samples;
+                span_count = std::min(span_count, length);
+            }
+            for(int i = 0; i < span_count; ++i)
+            {
+                out[offset + i] = tap_samples[0][i] + tap_samples[1][i] - tap_samples[2][i] + tap_samples[3][i]
+                                  - tap_samples[4][i] - tap_samples[5][i] - tap_samples[6][i];
+            }
+            offset += span_count;
+        }
+    };
+    sum_channel_taps(left, 0);
+    sum_channel_taps(right, taps_per_channel);
+
+    for(int i = 0; i < sample_count; ++i)
+    {
+        const fluid_real_t mix_left = left[i] * wet1 + right[i] * wet2;
+        const fluid_real_t mix_right = right[i] * wet1 + left[i] * wet2;
+        left_out[i] = MIX ? left_out[i] + mix_left : mix_left;
+        right_out[i] = MIX ? right_out[i] + mix_right : mix_right;
+    }
 }
 
 void fluid_revmodel_dattorro::reset()
