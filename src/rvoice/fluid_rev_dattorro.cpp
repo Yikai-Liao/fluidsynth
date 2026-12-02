@@ -21,6 +21,7 @@
 #include "fluid_rev_dattorro.h"
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 
 // fluidsynth's convenience wet scale factor
@@ -83,26 +84,30 @@ static int fluid_dattorro_seconds_to_samples(float seconds, fluid_real_t sample_
     return std::max(length, 1); // prevent zero length delay lines
 }
 
+/* Locate the start and contiguous length of a delay-line window. */
+template<typename Delay>
+static auto fluid_dattorro_window(Delay &delay, int offset)
+{
+    const int size = delay.size();
+    const int start = delay.line_out + offset;
+    const int index = start < size ? start : start - size;
+    return std::pair{delay.line.data() + index, size - index};
+}
+
 /* Pair a block with a circular-buffer window, split at the wrap. */
 template<typename Delay, typename Apply>
 static void fluid_dattorro_transform(Delay &delay, int offset, float *block, int count, Apply apply)
 {
-    const int size = delay.size();
-    int start = delay.line_out + offset;
-    if(start >= size)
-    {
-        start -= size;
-    }
-    const int first = std::min(count, size - start);
-    auto *ring = delay.line.data() + start;
+    const auto [tail, length] = fluid_dattorro_window(delay, offset);
+    const int first = std::min(count, length);
     for(int i = 0; i < first; ++i)
     {
-        apply(block[i], ring[i]);
+        apply(block[i], tail[i]);
     }
-    ring = delay.line.data();
+    auto *head = delay.line.data();
     for(int i = first; i < count; ++i)
     {
-        apply(block[i], ring[i - first]);
+        apply(block[i], head[i - first]);
     }
 }
 
@@ -293,20 +298,25 @@ void fluid_revmodel_dattorro::process_block(const fluid_real_t *in, fluid_real_t
     const auto sources = tap_sources();
     auto read_channel = [&](float *out, int first_tap)
     {
-        auto tap = [&](int index, auto mix)
+        int offset = 0;
+        while(offset < count)
         {
-            const int j = first_tap + index;
-            fluid_dattorro_transform(*sources[j], 1 + taps[j] - count, out, count, mix);
-        };
-        const auto add = [](float &out, float sample) { out += sample; };
-        const auto subtract = [](float &out, float sample) { out -= sample; };
-        tap(0, [](float &out, float sample) { out = sample; });
-        tap(1, add);
-        tap(2, subtract);
-        tap(3, add);
-        tap(4, subtract);
-        tap(5, subtract);
-        tap(6, subtract);
+            const float *tap[7];
+            int span = count - offset;
+            for(int i = 0; i < 7; ++i)
+            {
+                const int j = first_tap + i;
+                const auto [samples, length] = fluid_dattorro_window(*sources[j], 1 + taps[j] - count + offset);
+                tap[i] = samples;
+                span = std::min(span, length);
+            }
+            for(int i = 0; i < span; ++i)
+            {
+                out[offset + i] = tap[0][i] + tap[1][i] - tap[2][i] + tap[3][i]
+                                  - tap[4][i] - tap[5][i] - tap[6][i];
+            }
+            offset += span;
+        }
     };
     read_channel(left, 0);
     read_channel(right, 7);
