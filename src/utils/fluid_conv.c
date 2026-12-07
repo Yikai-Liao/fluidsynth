@@ -55,15 +55,19 @@ fluid_ct2hz_real(fluid_real_t cents)
     // 1200 is the divisor for computing "fac".
     // 300 because that's what we're adding back to icents
     // -1 to ensure we're not shifting by 32 bits and risking an overflow.
-    static const fluid_real_t CENTS_MAX = (fluid_real_t)(32 * 1200 - 300 -1);
+    static const fluid_real_t CENTS_MAX = (fluid_real_t)(32 * 1200 - 300 - 1);
+    /* Floor-division on negative values decrements fac by 1 when rem < 0, so
+     * -37500 cents (icents + 300 == -37200) is the lowest value with fac >= -31
+     * that avoids (-fac) & 31 wrapping to 0. */
+    static const fluid_real_t CENTS_MIN = (fluid_real_t)-(31 * 1200 + 300);
 
     fluid_real_t mult;
     int fac, rem;
     int icents;
 
-    /* Written as !(x <= max) so NaN also takes this branch */
+    /* Written as !(x >= min && x <= max) so NaN also takes this branch */
 #ifndef NDEBUG
-    if(FLUID_UNLIKELY(!(FLUID_FABS(cents) <= CENTS_MAX)))
+    if(FLUID_UNLIKELY(!(cents >= CENTS_MIN && cents <= CENTS_MAX)))
     {
         // break on NaN values
         FLUID_ASSERT(cents == cents);
@@ -71,13 +75,13 @@ fluid_ct2hz_real(fluid_real_t cents)
         FLUID_LOG(FLUID_DBG, "fluid_ct2hz_real() was called with out-of-range argument %g, clamping", cents);
     }
 #endif
-    // Clip cents to valid range for int32 conversion, NaNs become -CENTS_MAX i.e. harmless 0Hz
-    fluid_clip(cents, -CENTS_MAX, CENTS_MAX);
+    // Clip cents to valid range for int32 conversion, NaNs become CENTS_MIN i.e. harmless ~0Hz
+    fluid_clip(cents, CENTS_MIN, CENTS_MAX);
     icents = (int)cents;
     // Offset the input argument by 300 cents, so that if cents==6900 +300 gives 7200 cents,
     // which is nicely divisible by 1200 and yields 2^6, which just perfectly matches the
     // 440/2^6 Hz reference value of our lookup table. Magic.
-    icents += 300u;
+    icents += 300;
 
     // don't use stdlib div() here, it turned out have poor performance
     fac = icents / 1200;

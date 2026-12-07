@@ -44,6 +44,11 @@ int main(void)
     TEST_ASSERT(float_eq(fluid_ct2hz_real(-14700), fluid_act2hz(-14700)));
     TEST_ASSERT(float_eq(fluid_ct2hz_real(-15900), fluid_act2hz(-15900)));
 
+    // Test extreme negative cents boundary where fac previously wrapped to -32 (shift mask 0)
+    TEST_ASSERT(float_eq(fluid_ct2hz_real(-37500), fluid_act2hz(-37500)));
+    TEST_ASSERT(fluid_ct2hz_real(-37501) < 1e-6);
+    TEST_ASSERT(fluid_ct2hz_real(-38099) < 1e-6);
+
     // Test the entire possible range: from lowest permitted value of MODLFOFREQ up to filter fc limit
     for(i = -16000*1000; i < 13500*1000; i++)
     {
