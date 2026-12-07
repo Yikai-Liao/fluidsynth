@@ -583,14 +583,8 @@ fluid_midi_file_read_varlen(fluid_midi_file *mf)
     int c;
     mf->varlen = 0;
 
-    for(i = 0;; i++)
+    for(i = 0; i < 4; i++)
     {
-        if(i == 4)
-        {
-            FLUID_LOG(FLUID_ERR, "Invalid variable length number");
-            return FLUID_FAILED;
-        }
-
         c = fluid_midi_file_getc(mf);
 
         if(c < 0)
@@ -601,6 +595,12 @@ fluid_midi_file_read_varlen(fluid_midi_file *mf)
 
         if(c & 0x80)
         {
+            if(i == 3)
+            {
+                FLUID_LOG(FLUID_ERR, "Invalid variable length number");
+                return FLUID_FAILED;
+            }
+
             mf->varlen |= (int)(c & 0x7F);
             mf->varlen <<= 7;
         }
