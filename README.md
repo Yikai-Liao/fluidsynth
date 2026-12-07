@@ -1,6 +1,6 @@
 # FluidSynth fork 待办
 
-更新：2026-12-02（UTC+08）。上游 master 为 [5f606c30](https://github.com/FluidSynth/fluidsynth/commit/5f606c30)；最新 release 为 [2.6.3](https://github.com/FluidSynth/fluidsynth/releases/tag/v2.6.3)（11-22 发布）。todo 是独立根历史的文档分支，不合入代码 PR。
+更新：2026-12-07（UTC+08）。上游 master 为 [7a1fec66](https://github.com/FluidSynth/fluidsynth/commit/7a1fec66)；最新 release 为 [2.6.3](https://github.com/FluidSynth/fluidsynth/releases/tag/v2.6.3)（11-22 发布）。todo 是独立根历史的文档分支，不合入代码 PR。
 
 ## 使用入口
 
@@ -39,7 +39,19 @@ Yikai-Liao 共 **31 个 PR：26 已合并，#1878 关闭未合并（被 #1871 �
 
 N14 旧开发版（fix/dev-exclusive-preset-scope @ 5809d164）的真实 MIDI 验证：跨 preset 截断 10 次降为 0，同 preset 截断保留，负控 PCM 逐位相同；见[验证摘要](evidence/exclusive-preset-scope-20261116/results.json)。没有找到投稿准备版重跑这组验证的记录。
 
-4. 性能候选（perf/iir-coeff-double、perf/mixer-gain）仍需在新 master 上重测，旧数字不沿用。其余候选见[完整盘点](branch-inventory.md)。
+4. 以下 5 项为 12-07 对上游 `7a1fec66` 做 CBMC 6.11.0 + Z3 5.5.0 形式化验证后新增的独立单提交分支（均未开 PR，待用户 review；与旧 `F01–F52` 审计无重叠）：
+
+| 分支（含对应 `fix/dev-*`） | head | 主题与验证边界 |
+|---|---|---|
+| `fix/ct2hz-negative-shift` | `905e98e8` | `fluid_ct2hz_real()` 在 `cents <= -37501`（含 `-CENTS_MAX` / `NaN`）处 `fac = -32` 移位掩码回绕为 0；生产 +8/−5、测试 +5，CBMC 全属性通过 |
+| `fix/conv-table-bounds` | `8eed1f18` | `fluid_concave`/`fluid_convex` 先强转 `(int)val` 再判界及 `fluid_cb2amp`/`fluid_pan` 未防 `NaN`；生产 +12/−8、测试 +14，CBMC 四项全过 |
+| `fix/midi-varlen-shift` | `0b8146a1` | `fluid_midi_file_read_varlen()` 第 4 续传字节有符号左移 UB；生产 +7/−7 |
+| `fix/sffile-listchunk-size` | `e5139405` | `read_listchunk()` 未检 `chunk->size < 4` 即减 4 导致无符号下溢；生产 +6/−0；公开投稿前按最新 `SECURITY.md` 评估 |
+| `fix/gen-nrpn-underflow` | `341067b4` | `fluid_gen_scale_nrpn()` 先减 8192 再限幅导致 `INT_MIN` 有符号下溢；生产 +1/−1，CBMC 通过 |
+
+上述 5 分支在 `7a1fec66` 上双向试合并无冲突，组合本机 Apple Clang（ARM64）double／float 的 `check` 各 53/53 通过；远端 CI 与 Solaris／`enable-trap-on-fpe` 尚未跑。同批检出的两项纯内部契约边界（`fluid_ringbuffer` 分配乘法与负 `offset`、`fluid_adsr_env_calc` 哨兵依赖）当前内部调用方均满足前置条件，仅记入 [分支盘点](branch-inventory.md)，不建防御性分支。
+
+5. 性能候选（perf/iir-coeff-double、perf/mixer-gain）仍需在新 master 上重测，旧数字不沿用。其余候选见[完整盘点](branch-inventory.md)。
 
 ## 已合并：mixer sample-relative indexing（#1910）
 
