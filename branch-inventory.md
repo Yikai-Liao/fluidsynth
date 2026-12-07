@@ -4,6 +4,22 @@
 
 分支盘点只核对证据和当前源码，没有做全分支构建或性能测量；随后按用户安排完成 N14 的独立修复、三配置 check 与真实 MIDI 对照。其他“历史已复现”不等于本次复现，也没有对 83 分支全部重新证明正确性。当前建议顺序只在 [README](README.md#当前安排) 维护。
 
+## 2026-12-07 增补（形式化验证候选）
+
+基线：上游 `7a1fec66`。使用 CBMC 6.11.0 + Z3 5.5.0 对 7 个核心子系统做形式化验证，确认与旧 `F01–F52` 审计无重叠后，拆分为 5 组独立最小修复分支并推送 fork（均未开 PR，待用户 review 与远端 CI）：
+
+| 分支 | head | 状态 | 说明 |
+|---|---|---|---|
+| `fix/ct2hz-negative-shift` / `fix/dev-ct2hz-negative-shift` | `905e98e8` | 待用户 review | `fluid_ct2hz_real` 负端下界收紧为 `-37500` 消除 `fac=-32` 移位掩码回绕；`test_ct2hz` 与 CBMC 通过 |
+| `fix/conv-table-bounds` / `fix/dev-conv-table-bounds` | `8eed1f18` | 待用户 review | `fluid_concave`/`fluid_convex`/`fluid_cb2amp`/`fluid_pan` 防 `NaN` 与浮点转整型 UB；`test_ct2hz` 与 CBMC 通过 |
+| `fix/midi-varlen-shift` / `fix/dev-midi-varlen-shift` | `0b8146a1` | 待用户 review | `fluid_midi_file_read_varlen` 第 4 字节先判终止再移位，消除有符号左移 UB |
+| `fix/sffile-listchunk-size` / `fix/dev-sffile-listchunk-size` | `e5139405` | 安全边界，待评估 | `read_listchunk` 拒绝 `chunk->size < 4` 防止无符号下溢；投稿前先核对 `SECURITY.md` |
+| `fix/gen-nrpn-underflow` / `fix/dev-gen-nrpn-underflow` | `341067b4` | 待用户 review | `fluid_gen_scale_nrpn` 先限幅 `[0, 16384]` 再减 8192；CBMC 通过 |
+
+同批未建分支的内部契约项（低优先，当前内部调用方均满足前置条件）：
+- `src/utils/fluid_ringbuffer.c:55` / `.h:61`：`new_fluid_ringbuffer` 缺少 `elementsize * count` 乘法溢出检查、`fluid_ringbuffer_get_inptr` 未检负 `offset`；合法 SPSC 契约下已由 Z3 归纳证明与 CBMC 8 步 FIFO 证明通过。
+- `src/rvoice/fluid_adsr_env.h:76-92`：`fluid_adsr_env_calc` 依赖 `data[ENVFINISHED].count == UINT_MAX` 哨兵；满足哨兵时 CBMC 通过。
+
 ## 2026-12-02 增补
 
 只核对了分支、CI 与 PR 状态，没有重审旧条目。上游 `5f606c30`。本节与下文冲突时以本节为准。
