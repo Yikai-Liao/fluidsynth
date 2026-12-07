@@ -49,5 +49,19 @@ int main(void)
     {
         TEST_ASSERT(float_eq(fluid_ct2hz_real(i/1000.0), fluid_act2hz(i/1000.0)));
     }
+
+    // Guard against float-to-int overflow and NaN bypassing table bounds
+    TEST_ASSERT(fluid_concave(1e20f) == fluid_concave(FLUID_VEL_CB_SIZE - 1));
+    TEST_ASSERT(fluid_convex(1e20f) == fluid_convex(FLUID_VEL_CB_SIZE - 1));
+    TEST_ASSERT(fluid_concave(-1.0f) == 0.0f);
+    TEST_ASSERT(fluid_convex(-1.0f) == 0.0f);
+    {
+        fluid_real_t qnan = (fluid_real_t)strtod("nan", NULL);
+        TEST_ASSERT(fluid_cb2amp(qnan) == 0.0);
+        TEST_ASSERT(fluid_pan(qnan, 0) == 0.0);
+        TEST_ASSERT(fluid_pan(qnan, 1) == 0.0);
+        TEST_ASSERT(fluid_concave(qnan) == 0.0);
+        TEST_ASSERT(fluid_convex(qnan) == 0.0);
+    }
     return EXIT_SUCCESS;
 }

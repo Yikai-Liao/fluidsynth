@@ -182,7 +182,7 @@ fluid_cb2amp(fluid_real_t cb)
         return FLUID_POW(10.0f, cb / -200.0f);
     }
 
-    if(cb >= FLUID_CB_AMP_SIZE)
+    if(!(cb < FLUID_CB_AMP_SIZE))
     {
         return 0.0;
     }
@@ -339,7 +339,7 @@ fluid_pan(fluid_real_t c, int left)
         c = -c;
     }
 
-    if(c <= -500.f)
+    if(!(c > -500.f))
     {
         return (fluid_real_t) 0.f;
     }
@@ -389,16 +389,18 @@ fluid_real_t fluid_balance(fluid_real_t balance, int left)
 fluid_real_t
 fluid_concave(fluid_real_t val)
 {
-    int ival = (int)val;
-    if(val < 0.f)
+    int ival;
+
+    if(!(val >= 0.f))
     {
         return 0.f;
     }
-    else if (ival >= FLUID_VEL_CB_SIZE - 1)
+    else if(val >= (fluid_real_t)(FLUID_VEL_CB_SIZE - 1))
     {
         return fluid_concave_tab[FLUID_VEL_CB_SIZE - 1];
     }
 
+    ival = (int)val;
     return fluid_concave_tab[ival] + (fluid_concave_tab[ival + 1] - fluid_concave_tab[ival]) * (val - ival);
 }
 
@@ -408,16 +410,18 @@ fluid_concave(fluid_real_t val)
 fluid_real_t
 fluid_convex(fluid_real_t val)
 {
-    int ival = (int)val;
-    if(val < 0.f)
+    int ival;
+
+    if(!(val >= 0.f))
     {
         return 0.f;
     }
-    else if (ival >= FLUID_VEL_CB_SIZE - 1)
+    else if(val >= (fluid_real_t)(FLUID_VEL_CB_SIZE - 1))
     {
         return fluid_convex_tab[FLUID_VEL_CB_SIZE - 1];
     }
 
+    ival = (int)val;
     // interpolation between convex steps: fixes bad sounds with modenv and filter cutoff
     return fluid_convex_tab[ival] + (fluid_convex_tab[ival + 1] - fluid_convex_tab[ival]) * (val - ival);
 }
