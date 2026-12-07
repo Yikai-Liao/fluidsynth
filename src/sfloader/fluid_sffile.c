@@ -660,6 +660,12 @@ static int read_listchunk(SFData *sf, SFChunk *chunk)
         return FALSE;
     }
 
+    if(chunk->size < 4)
+    {
+        FLUID_LOG(FLUID_ERR, "Invalid LIST chunk size %u in level 0 parse", chunk->size);
+        return FALSE;
+    }
+
     READID(sf, &chunk->id); /* read id string */
     chunk->size -= 4;
     return TRUE;
