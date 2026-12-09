@@ -1956,18 +1956,30 @@ fluid_synth_cc_LOCAL(fluid_synth_t *synth, int channum, int num, int old_value)
 
         return FLUID_FAILED;
 
-    case LEGATO_SWITCH: /* not allowed to modulate */
+    case LEGATO_SWITCH:
         /* handles Poly/mono commutation on Legato pedal On/Off.*/
         fluid_channel_cc_legato(chan, value);
+        if(value != old_value)
+        {
+            return fluid_synth_modulate_voices_LOCAL(synth, channum, 1, num);
+        }
         break;
 
-    case PORTAMENTO_SWITCH: /* not allowed to modulate */
+    case PORTAMENTO_SWITCH:
         /* Special handling of the monophonic list  */
         /* Invalids the most recent note played in a staccato manner */
         fluid_channel_invalid_prev_note_staccato(chan);
+        if(value != old_value)
+        {
+            return fluid_synth_modulate_voices_LOCAL(synth, channum, 1, num);
+        }
         break;
 
-    case SUSTAIN_SWITCH: /* not allowed to modulate */
+    case SUSTAIN_SWITCH:
+        if(value != old_value)
+        {
+            fluid_synth_modulate_voices_LOCAL(synth, channum, 1, SUSTAIN_SWITCH);
+        }
 
         /* Release voices if Sustain switch is released */
         if(value < 64)  /* Sustain is released */
@@ -1977,7 +1989,11 @@ fluid_synth_cc_LOCAL(fluid_synth_t *synth, int channum, int num, int old_value)
 
         break;
 
-    case SOSTENUTO_SWITCH: /* not allowed to modulate */
+    case SOSTENUTO_SWITCH:
+        if(value != old_value)
+        {
+            fluid_synth_modulate_voices_LOCAL(synth, channum, 1, SOSTENUTO_SWITCH);
+        }
 
         /* Release voices if Sostetuno switch is released */
         if(value < 64)  /* Sostenuto is released */
@@ -2214,9 +2230,11 @@ fluid_synth_cc_LOCAL(fluid_synth_t *synth, int channum, int num, int old_value)
            is safe to ignore these SF recommendations on CC receive. See
            explanations above */
         /* if (! (32 <= num && num <= 63)) */
+        if(value != old_value)
         {
             return fluid_synth_modulate_voices_LOCAL(synth, channum, 1, num);
         }
+        break;
     }
 
     return FLUID_OK;
@@ -3155,6 +3173,11 @@ fluid_synth_key_pressure(fluid_synth_t *synth, int chan, int key, int val)
         FLUID_LOG(FLUID_INFO, "keypressure\t%d\t%d\t%d", chan, key, val);
     }
 
+    if(fluid_channel_get_key_pressure(synth->channel[chan], key) == val)
+    {
+        FLUID_API_RETURN(FLUID_OK);
+    }
+
     fluid_channel_set_key_pressure(synth->channel[chan], key, val);
     result = fluid_synth_update_key_pressure_LOCAL(synth, chan, key);
 
@@ -3173,7 +3196,7 @@ fluid_synth_update_key_pressure_LOCAL(fluid_synth_t *synth, int chan, int key)
     {
         voice = synth->voice[i];
 
-        if(voice->chan == chan && voice->key == key)
+        if(voice->key == key && voice->chan == chan)
         {
             result = fluid_voice_modulate(voice, 0, FLUID_MOD_KEYPRESSURE);
 

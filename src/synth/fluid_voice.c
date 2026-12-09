@@ -320,6 +320,8 @@ fluid_voice_init(fluid_voice_t *voice, fluid_sample_t *sample,
     voice->vel = (unsigned char) vel;
     voice->channel = channel;
     voice->mod_count = 0;
+    voice->mod_gc_mask = 0U;
+    FLUID_MEMSET(voice->mod_cc_mask, 0, sizeof(voice->mod_cc_mask));
     voice->start_time = start_time;
     voice->has_noteoff = 0;
     voice->callback = NULL;
@@ -1182,6 +1184,38 @@ fluid_voice_update_param(fluid_voice_t *voice, int gen)
 #define is_gen_updated(bit,gen)  (bit[gen >> NBR_BIT_BY_VAR_LN2] &  (1 << (gen & NBR_BIT_BY_VAR_ANDMASK)))
 #define set_gen_updated(bit,gen) (bit[gen >> NBR_BIT_BY_VAR_LN2] |= (1 << (gen & NBR_BIT_BY_VAR_ANDMASK)))
 
+static FLUID_INLINE void
+fluid_voice_record_mod_source(fluid_voice_t *voice, unsigned char src, unsigned char flags)
+{
+    if(flags & FLUID_MOD_CC)
+    {
+        unsigned int idx = (unsigned int)src & 127U;
+        voice->mod_cc_mask[idx >> 5] |= (1U << (idx & 31U));
+    }
+    else if(src != FLUID_MOD_NONE && src < 32U)
+    {
+        voice->mod_gc_mask |= (1U << (unsigned int)src);
+    }
+}
+
+static void
+fluid_voice_rebuild_mod_masks(fluid_voice_t *voice)
+{
+    int i;
+
+    voice->mod_gc_mask = 0U;
+    FLUID_MEMSET(voice->mod_cc_mask, 0, sizeof(voice->mod_cc_mask));
+
+    for(i = 0; i < voice->mod_count; i++)
+    {
+        if(voice->mod[i].amount != 0.0)
+        {
+            fluid_voice_record_mod_source(voice, voice->mod[i].src1, voice->mod[i].flags1);
+            fluid_voice_record_mod_source(voice, voice->mod[i].src2, voice->mod[i].flags2);
+        }
+    }
+}
+
 int fluid_voice_modulate(fluid_voice_t *voice, int cc, int ctrl)
 {
     int i, k;
@@ -1191,6 +1225,22 @@ int fluid_voice_modulate(fluid_voice_t *voice, int cc, int ctrl)
 
     /* Clears registered bits table of updated generators */
     uint32_t updated_gen_bit[SIZE_UPDATED_GEN_BIT] = {0};
+
+    if(ctrl >= 0)
+    {
+        if(cc)
+        {
+            unsigned int idx = (unsigned int)ctrl & 127U;
+            if(!(voice->mod_cc_mask[idx >> 5] & (1U << (idx & 31U))))
+            {
+                return FLUID_OK;
+            }
+        }
+        else if((unsigned int)ctrl >= 32U || !(voice->mod_gc_mask & (1U << (unsigned int)ctrl)))
+        {
+            return FLUID_OK;
+        }
+    }
 
     /*    printf("Chan=%d, CC=%d, Src=%d, Val=%d\n", voice->channel->channum, cc, ctrl, val); */
 
@@ -1529,6 +1579,15 @@ fluid_voice_add_mod_local(fluid_voice_t *voice, fluid_mod_t *mod, int mode, int 
             {
                 //		printf("Adding modulator...\n");
                 voice->mod[i].amount += mod->amount;
+                if(voice->mod[i].amount != 0.0)
+                {
+                    fluid_voice_record_mod_source(voice, mod->src1, mod->flags1);
+                    fluid_voice_record_mod_source(voice, mod->src2, mod->flags2);
+                }
+                else
+                {
+                    fluid_voice_rebuild_mod_masks(voice);
+                }
                 return;
             }
         }
@@ -1544,6 +1603,15 @@ fluid_voice_add_mod_local(fluid_voice_t *voice, fluid_mod_t *mod, int mode, int 
             {
                 //		printf("Replacing modulator...amount is %f\n",mod->amount);
                 voice->mod[i].amount = mod->amount;
+                if(voice->mod[i].amount != 0.0)
+                {
+                    fluid_voice_record_mod_source(voice, mod->src1, mod->flags1);
+                    fluid_voice_record_mod_source(voice, mod->src2, mod->flags2);
+                }
+                else
+                {
+                    fluid_voice_rebuild_mod_masks(voice);
+                }
                 return;
             }
         }
@@ -1555,6 +1623,11 @@ fluid_voice_add_mod_local(fluid_voice_t *voice, fluid_mod_t *mod, int mode, int 
     if(voice->mod_count < FLUID_NUM_MOD)
     {
         fluid_mod_clone(&voice->mod[voice->mod_count++], mod);
+        if(mod->amount != 0.0)
+        {
+            fluid_voice_record_mod_source(voice, mod->src1, mod->flags1);
+            fluid_voice_record_mod_source(voice, mod->src2, mod->flags2);
+        }
     }
     else
     {

@@ -29,6 +29,25 @@ DECLARE_FLUID_RVOICE_FUNCTION(fluid_adsr_env_set_data)
     fluid_real_t min = param[4].real;
     fluid_real_t max = param[5].real;
 
+    /* Rescale remaining blocks from current env->val when an active linear
+     * decay or release stage is modulated in-flight, avoiding early cutoff. */
+    if(section == (fluid_adsr_env_section_t)env->section
+            && (section == FLUID_VOICE_ENVDECAY || section == FLUID_VOICE_ENVRELEASE))
+    {
+        if(!(env->val > min))
+        {
+            count = 0;
+            env->count = 0;
+        }
+        else if(increment < 0.0f)
+        {
+            const fluid_real_t max_blocks = (fluid_real_t)(1 << 30);
+            fluid_real_t blocks = (env->val - min) / (-increment);
+            count = (blocks < max_blocks) ? ((unsigned int)((int)blocks) + 1U) : (unsigned int)INT_MAX;
+            env->count = 0;
+        }
+    }
+
     env->data[section].count = count;
     env->data[section].coeff = coeff;
     env->data[section].increment = increment;
