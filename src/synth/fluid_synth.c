@@ -1956,18 +1956,30 @@ fluid_synth_cc_LOCAL(fluid_synth_t *synth, int channum, int num, int old_value)
 
         return FLUID_FAILED;
 
-    case LEGATO_SWITCH: /* not allowed to modulate */
+    case LEGATO_SWITCH:
         /* handles Poly/mono commutation on Legato pedal On/Off.*/
         fluid_channel_cc_legato(chan, value);
+        if(value != old_value)
+        {
+            return fluid_synth_modulate_voices_LOCAL(synth, channum, 1, num);
+        }
         break;
 
-    case PORTAMENTO_SWITCH: /* not allowed to modulate */
+    case PORTAMENTO_SWITCH:
         /* Special handling of the monophonic list  */
         /* Invalids the most recent note played in a staccato manner */
         fluid_channel_invalid_prev_note_staccato(chan);
+        if(value != old_value)
+        {
+            return fluid_synth_modulate_voices_LOCAL(synth, channum, 1, num);
+        }
         break;
 
-    case SUSTAIN_SWITCH: /* not allowed to modulate */
+    case SUSTAIN_SWITCH:
+        if(value != old_value)
+        {
+            fluid_synth_modulate_voices_LOCAL(synth, channum, 1, SUSTAIN_SWITCH);
+        }
 
         /* Release voices if Sustain switch is released */
         if(value < 64)  /* Sustain is released */
@@ -1977,7 +1989,11 @@ fluid_synth_cc_LOCAL(fluid_synth_t *synth, int channum, int num, int old_value)
 
         break;
 
-    case SOSTENUTO_SWITCH: /* not allowed to modulate */
+    case SOSTENUTO_SWITCH:
+        if(value != old_value)
+        {
+            fluid_synth_modulate_voices_LOCAL(synth, channum, 1, SOSTENUTO_SWITCH);
+        }
 
         /* Release voices if Sostetuno switch is released */
         if(value < 64)  /* Sostenuto is released */

@@ -6,6 +6,7 @@
 #include "fluid_mod.h"
 #include "fluid_sfont.h"
 #include "fluid_voice.h"
+#include "fluid_midi.h"
 
 unsigned int count_modulator_list(fluid_mod_t *mod)
 {
@@ -237,6 +238,44 @@ int main(void)
     TEST_ASSERT(voice->mod_count == 1);
     fluid_synth_start_voice(synth, voice);
     TEST_ASSERT(voice->gen[GEN_PAN].mod > 0);
+
+    /* Verify CC64 real-time modulation and in-flight release envelope shortening */
+    {
+        fluid_mod_t cc64_mod = {0};
+        float left[FLUID_BUFSIZE], right[FLUID_BUFSIZE];
+        int i;
+
+        TEST_SUCCESS(fluid_sample_set_loop(sample, 4, 240));
+        TEST_SUCCESS(fluid_sample_set_pitch(sample, 60, 0));
+        fluid_mod_set_source1(&cc64_mod, SUSTAIN_SWITCH,
+                              FLUID_MOD_CC | FLUID_MOD_LINEAR | FLUID_MOD_UNIPOLAR | FLUID_MOD_POSITIVE);
+        fluid_mod_set_dest(&cc64_mod, GEN_VOLENVRELEASE);
+        fluid_mod_set_amount(&cc64_mod, 3600.0);
+
+        TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 127));
+        voice = fluid_synth_alloc_voice(synth, sample, 0, 62, 100);
+        TEST_ASSERT(voice != NULL);
+        fluid_voice_gen_set(voice, GEN_SAMPLEMODE, FLUID_LOOP_DURING_RELEASE);
+        fluid_voice_gen_set(voice, GEN_VOLENVRELEASE, -1200.0f);
+        fluid_voice_add_mod(voice, &cc64_mod, FLUID_VOICE_OVERWRITE);
+        fluid_synth_start_voice(synth, voice);
+        TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
+        TEST_SUCCESS(fluid_synth_noteoff(synth, 0, 62));
+
+        TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 80));
+        TEST_ASSERT(voice->gen[GEN_VOLENVRELEASE].mod > 2200.0f && voice->gen[GEN_VOLENVRELEASE].mod < 2300.0f);
+
+        TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 50));
+        for(i = 0; i < 250; i++)
+        {
+            TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
+        }
+        TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 0));
+        fluid_voice_set_param(voice, GEN_VOLENVRELEASE, -3986.0f);
+        TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
+        TEST_ASSERT(fluid_adsr_env_get_section(&voice->rvoice->envlfo.volenv) == FLUID_VOICE_ENVRELEASE);
+        TEST_ASSERT(fluid_adsr_env_get_val(&voice->rvoice->envlfo.volenv) > 0.3f);
+    }
 
     delete_fluid_synth(synth);
     delete_fluid_sample(sample);

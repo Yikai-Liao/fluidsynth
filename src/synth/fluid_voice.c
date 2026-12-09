@@ -241,6 +241,7 @@ new_fluid_voice(fluid_rvoice_eventhandler_t *handler, fluid_real_t output_rate, 
     voice->chan = NO_CHANNEL;
     voice->key = 0;
     voice->vel = 0;
+    FLUID_MEMSET(voice->mod_cc_mask, 0, sizeof(voice->mod_cc_mask));
     voice->eventhandler = handler;
     voice->channel = NULL;
     voice->sample = NULL;
@@ -320,6 +321,7 @@ fluid_voice_init(fluid_voice_t *voice, fluid_sample_t *sample,
     voice->vel = (unsigned char) vel;
     voice->channel = channel;
     voice->mod_count = 0;
+    FLUID_MEMSET(voice->mod_cc_mask, 0, sizeof(voice->mod_cc_mask));
     voice->start_time = start_time;
     voice->has_noteoff = 0;
     voice->callback = NULL;
@@ -1192,6 +1194,11 @@ int fluid_voice_modulate(fluid_voice_t *voice, int cc, int ctrl)
     /* Clears registered bits table of updated generators */
     uint32_t updated_gen_bit[SIZE_UPDATED_GEN_BIT] = {0};
 
+    if(cc && ctrl >= 0 && !(voice->mod_cc_mask[(ctrl & 127) >> 5] & (1U << (ctrl & 31))))
+    {
+        return FLUID_OK;
+    }
+
     /*    printf("Chan=%d, CC=%d, Src=%d, Val=%d\n", voice->channel->channum, cc, ctrl, val); */
 
     for(i = 0; i < voice->mod_count; i++)
@@ -1511,6 +1518,18 @@ fluid_voice_add_mod_local(fluid_voice_t *voice, fluid_mod_t *mod, int mode, int 
         FLUID_LOG(FLUID_WARN, "Ignoring modulator with invalid generator destination %u",
                   (unsigned int)mod->dest);
         return;
+    }
+
+    if(mod->amount != 0.0)
+    {
+        if(mod->flags1 & FLUID_MOD_CC)
+        {
+            voice->mod_cc_mask[(mod->src1 & 127) >> 5] |= 1U << (mod->src1 & 31);
+        }
+        if(mod->flags2 & FLUID_MOD_CC)
+        {
+            voice->mod_cc_mask[(mod->src2 & 127) >> 5] |= 1U << (mod->src2 & 31);
+        }
     }
 
     /* check_limit_count cannot be above voice->mod_count */
