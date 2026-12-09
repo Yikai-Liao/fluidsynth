@@ -2230,11 +2230,9 @@ fluid_synth_cc_LOCAL(fluid_synth_t *synth, int channum, int num, int old_value)
            is safe to ignore these SF recommendations on CC receive. See
            explanations above */
         /* if (! (32 <= num && num <= 63)) */
-        if(value != old_value)
         {
             return fluid_synth_modulate_voices_LOCAL(synth, channum, 1, num);
         }
-        break;
     }
 
     return FLUID_OK;
@@ -3173,11 +3171,6 @@ fluid_synth_key_pressure(fluid_synth_t *synth, int chan, int key, int val)
         FLUID_LOG(FLUID_INFO, "keypressure\t%d\t%d\t%d", chan, key, val);
     }
 
-    if(fluid_channel_get_key_pressure(synth->channel[chan], key) == val)
-    {
-        FLUID_API_RETURN(FLUID_OK);
-    }
-
     fluid_channel_set_key_pressure(synth->channel[chan], key, val);
     result = fluid_synth_update_key_pressure_LOCAL(synth, chan, key);
 
@@ -3196,7 +3189,7 @@ fluid_synth_update_key_pressure_LOCAL(fluid_synth_t *synth, int chan, int key)
     {
         voice = synth->voice[i];
 
-        if(voice->key == key && voice->chan == chan)
+        if(voice->chan == chan && voice->key == key)
         {
             result = fluid_voice_modulate(voice, 0, FLUID_MOD_KEYPRESSURE);
 

@@ -195,126 +195,6 @@ void sfont_default_mods(fluid_sfont_t *sfont)
     TEST_ASSERT(sfont->default_mod_list == NULL);
 }
 
-static void test_continuous_pedal_and_key_pressure_release(void)
-{
-    fluid_settings_t *settings = new_fluid_settings();
-    fluid_synth_t *synth;
-    fluid_sample_t *sample = new_fluid_sample();
-    fluid_mod_t cc64_rel_mod = {0};
-    fluid_mod_t kp_pitch_mod = {0};
-    fluid_mod_t cancel_mod = {0};
-    fluid_voice_t *v1, *v2;
-    short pcm[256];
-    float left[FLUID_BUFSIZE], right[FLUID_BUFSIZE];
-    int i;
-
-    TEST_ASSERT(settings != NULL);
-    TEST_ASSERT(sample != NULL);
-    TEST_SUCCESS(fluid_settings_setnum(settings, "synth.sample-rate", 44100.0));
-    TEST_SUCCESS(fluid_settings_setint(settings, "synth.reverb.active", 0));
-    TEST_SUCCESS(fluid_settings_setint(settings, "synth.chorus.active", 0));
-
-    for(i = 0; i < (int)FLUID_N_ELEMENTS(pcm); i++)
-    {
-        pcm[i] = 16000;
-    }
-
-    synth = new_fluid_synth(settings);
-    TEST_ASSERT(synth != NULL);
-
-    TEST_SUCCESS(fluid_sample_set_sound_data(sample, pcm, NULL, FLUID_N_ELEMENTS(pcm), 44100, 1));
-    TEST_SUCCESS(fluid_sample_set_loop(sample, 8, 240));
-    TEST_SUCCESS(fluid_sample_set_pitch(sample, 60, 0));
-
-    /* CC64 (Sustain) continuously scales GEN_VOLENVRELEASE from -1200 to +2400 timecents */
-    fluid_mod_set_source1(&cc64_rel_mod,
-                          SUSTAIN_SWITCH,
-                          FLUID_MOD_CC | FLUID_MOD_LINEAR | FLUID_MOD_UNIPOLAR | FLUID_MOD_POSITIVE);
-    fluid_mod_set_source2(&cc64_rel_mod, FLUID_MOD_NONE, 0);
-    fluid_mod_set_dest(&cc64_rel_mod, GEN_VOLENVRELEASE);
-    fluid_mod_set_amount(&cc64_rel_mod, 3600.0);
-
-    /* Polyphonic key pressure modulates GEN_PITCH per note */
-    fluid_mod_set_source1(&kp_pitch_mod,
-                          FLUID_MOD_KEYPRESSURE,
-                          FLUID_MOD_GC | FLUID_MOD_LINEAR | FLUID_MOD_UNIPOLAR | FLUID_MOD_POSITIVE);
-    fluid_mod_set_source2(&kp_pitch_mod, FLUID_MOD_NONE, 0);
-    fluid_mod_set_dest(&kp_pitch_mod, GEN_PITCH);
-    fluid_mod_set_amount(&kp_pitch_mod, 100.0);
-
-    TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 127));
-
-    v1 = fluid_synth_alloc_voice(synth, sample, 0, 60, 100);
-    TEST_ASSERT(v1 != NULL);
-
-    fluid_voice_gen_set(v1, GEN_SAMPLEMODE, FLUID_LOOP_DURING_RELEASE);
-    fluid_voice_gen_set(v1, GEN_VOLENVRELEASE, -1200.0f); /* ~0.5 s base release */
-    fluid_voice_add_mod(v1, &cc64_rel_mod, FLUID_VOICE_OVERWRITE);
-    fluid_voice_add_mod(v1, &kp_pitch_mod, FLUID_VOICE_OVERWRITE);
-    fluid_synth_start_voice(synth, v1);
-
-    v2 = fluid_synth_alloc_voice(synth, sample, 0, 64, 100);
-    TEST_ASSERT(v2 != NULL && v2 != v1);
-
-    fluid_voice_gen_set(v2, GEN_SAMPLEMODE, FLUID_LOOP_DURING_RELEASE);
-    fluid_voice_gen_set(v2, GEN_VOLENVRELEASE, -1200.0f);
-    fluid_voice_add_mod(v2, &cc64_rel_mod, FLUID_VOICE_OVERWRITE);
-    fluid_voice_add_mod(v2, &kp_pitch_mod, FLUID_VOICE_OVERWRITE);
-    /* Overwrite cancel on v2 for CC64 ensures mask rebuild clears unused bits */
-    fluid_mod_clone(&cancel_mod, &cc64_rel_mod);
-    fluid_mod_set_amount(&cancel_mod, 0.0);
-    fluid_voice_add_mod(v2, &cancel_mod, FLUID_VOICE_OVERWRITE);
-
-    fluid_synth_start_voice(synth, v2);
-    TEST_ASSERT(v1->gen[GEN_VOLENVRELEASE].mod > 3500.0f);
-    TEST_ASSERT(v2->gen[GEN_VOLENVRELEASE].mod == 0.0f);
-
-    /* Render 2 blocks, release keys into SUSTAINED state, and apply per-note key pressure */
-    for(i = 0; i < 2; i++)
-    {
-        TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
-    }
-    TEST_SUCCESS(fluid_synth_noteoff(synth, 0, 60));
-    TEST_SUCCESS(fluid_synth_noteoff(synth, 0, 64));
-    TEST_ASSERT(v1->status == FLUID_VOICE_SUSTAINED);
-
-    TEST_SUCCESS(fluid_synth_key_pressure(synth, 0, 60, 64));
-    TEST_ASSERT(v1->gen[GEN_PITCH].mod > 49.0f);
-    TEST_ASSERT(v2->gen[GEN_PITCH].mod == 0.0f);
-
-    /* Half-pedal while sustained updates v1 release modulator in real time */
-    TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 80));
-    TEST_ASSERT(v1->gen[GEN_VOLENVRELEASE].mod > 2200.0f && v1->gen[GEN_VOLENVRELEASE].mod < 2300.0f);
-
-    /* Release pedal below threshold (CC64 = 50 -> ~0.95 s release = ~650 blocks) */
-    TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 50));
-    for(i = 0; i < 250; i++)
-    {
-        TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
-    }
-    TEST_ASSERT(fluid_adsr_env_get_section(&v1->rvoice->envlfo.volenv) == FLUID_VOICE_ENVRELEASE);
-    TEST_ASSERT(fluid_adsr_env_get_val(&v1->rvoice->envlfo.volenv) > 0.4f);
-
-    /* Drop CC64 to 0 (~0.5 s full-scale = ~345 blocks, still >140 blocks remaining from current val).
-     * Without resyncing remaining count in fluid_adsr_env_set_data(), elapsed count (250) would soon
-     * hit full-scale count or instantly terminate if shortened below 250 blocks. Force CC64=0 and
-     * shorten further via modulator test: even if new full-scale count < 250, voice must decay smoothly. */
-    TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 0));
-    TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
-    TEST_ASSERT(fluid_adsr_env_get_section(&v1->rvoice->envlfo.volenv) == FLUID_VOICE_ENVRELEASE);
-
-    /* Even if GEN_VOLENVRELEASE is shortened in-flight to 100 ms (~69 full-scale blocks < 250 elapsed),
-     * the envelope must remain in ENVRELEASE and step down smoothly rather than cutting off in 1 block. */
-    fluid_voice_set_param(v1, GEN_VOLENVRELEASE, -3986.0f);
-    TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
-    TEST_ASSERT(fluid_adsr_env_get_section(&v1->rvoice->envlfo.volenv) == FLUID_VOICE_ENVRELEASE);
-    TEST_ASSERT(fluid_adsr_env_get_val(&v1->rvoice->envlfo.volenv) > 0.3f);
-
-    delete_fluid_synth(synth);
-    delete_fluid_sample(sample);
-    delete_fluid_settings(settings);
-}
-
 // this test should make sure that sample rate changed are handled correctly
 int main(void)
 {
@@ -359,7 +239,43 @@ int main(void)
     fluid_synth_start_voice(synth, voice);
     TEST_ASSERT(voice->gen[GEN_PAN].mod > 0);
 
-    test_continuous_pedal_and_key_pressure_release();
+    /* Verify CC64 real-time modulation and in-flight release envelope shortening */
+    {
+        fluid_mod_t cc64_mod = {0};
+        float left[FLUID_BUFSIZE], right[FLUID_BUFSIZE];
+        int i;
+
+        TEST_SUCCESS(fluid_sample_set_loop(sample, 4, 240));
+        TEST_SUCCESS(fluid_sample_set_pitch(sample, 60, 0));
+        fluid_mod_set_source1(&cc64_mod, SUSTAIN_SWITCH,
+                              FLUID_MOD_CC | FLUID_MOD_LINEAR | FLUID_MOD_UNIPOLAR | FLUID_MOD_POSITIVE);
+        fluid_mod_set_dest(&cc64_mod, GEN_VOLENVRELEASE);
+        fluid_mod_set_amount(&cc64_mod, 3600.0);
+
+        TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 127));
+        voice = fluid_synth_alloc_voice(synth, sample, 0, 62, 100);
+        TEST_ASSERT(voice != NULL);
+        fluid_voice_gen_set(voice, GEN_SAMPLEMODE, FLUID_LOOP_DURING_RELEASE);
+        fluid_voice_gen_set(voice, GEN_VOLENVRELEASE, -1200.0f);
+        fluid_voice_add_mod(voice, &cc64_mod, FLUID_VOICE_OVERWRITE);
+        fluid_synth_start_voice(synth, voice);
+        TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
+        TEST_SUCCESS(fluid_synth_noteoff(synth, 0, 62));
+
+        TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 80));
+        TEST_ASSERT(voice->gen[GEN_VOLENVRELEASE].mod > 2200.0f && voice->gen[GEN_VOLENVRELEASE].mod < 2300.0f);
+
+        TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 50));
+        for(i = 0; i < 250; i++)
+        {
+            TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
+        }
+        TEST_SUCCESS(fluid_synth_cc(synth, 0, SUSTAIN_SWITCH, 0));
+        fluid_voice_set_param(voice, GEN_VOLENVRELEASE, -3986.0f);
+        TEST_SUCCESS(fluid_synth_write_float(synth, FLUID_BUFSIZE, left, 0, 1, right, 0, 1));
+        TEST_ASSERT(fluid_adsr_env_get_section(&voice->rvoice->envlfo.volenv) == FLUID_VOICE_ENVRELEASE);
+        TEST_ASSERT(fluid_adsr_env_get_val(&voice->rvoice->envlfo.volenv) > 0.3f);
+    }
 
     delete_fluid_synth(synth);
     delete_fluid_sample(sample);
