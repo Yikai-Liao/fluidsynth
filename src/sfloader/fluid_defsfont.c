@@ -1094,6 +1094,7 @@ fluid_defpreset_noteon(fluid_defpreset_t *defpreset, fluid_synth_t *synth, int c
                                 {
                                     fluid_voice_bind_stereo_pair(pv, voice);
                                 }
+                                inst_voices[i] = inst_voices[--n_inst_voices];
                                 break;
                             }
                         }
