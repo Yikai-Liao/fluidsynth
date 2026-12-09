@@ -109,9 +109,6 @@ struct _fluid_voice_t
     fluid_sample_t *sample;          /* Pointer to sample (dupe in rvoice) */
     fluid_sample_t *overflow_sample; /* Pointer to sample (dupe in overflow_rvoice) */
     fluid_voice_t *stereo_partner;   /* Reciprocal SF2 stereo partner voice, or NULL */
-    unsigned int alloc_seq;          /* Per-slot allocation generation counter */
-    unsigned int stereo_partner_seq; /* Expected alloc_seq of stereo_partner */
-    unsigned char stereo_defer_pitch;/* Non-zero on left voice while waiting for right partner */
 
     int mod_count;
     fluid_mod_t mod[FLUID_NUM_MOD];
@@ -205,7 +202,6 @@ fluid_voice_unlock_rvoice(fluid_voice_t *voice)
 fluid_real_t fluid_voice_gen_value(const fluid_voice_t *voice, int num);
 void fluid_voice_set_custom_filter(fluid_voice_t *voice, enum fluid_iir_filter_type type, enum fluid_iir_filter_flags flags);
 void fluid_voice_bind_stereo_pair(fluid_voice_t *voice_l, fluid_voice_t *voice_r);
-void fluid_voice_complete_deferred_pitch(fluid_voice_t *voice);
 
 #ifdef __cplusplus
 }

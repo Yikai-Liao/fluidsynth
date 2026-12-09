@@ -447,76 +447,6 @@ static int
 fluid_mod_import_sfont(fluid_mod_t **mod, fluid_list_t *sfmod);
 
 /*
- * Validate reciprocal SF2.04 section 7.10 wSampleLink pairs once at load time.
- * Malformed, self-linked, ROM, mismatched-rate, or same-polarity links stay NULL.
- */
-static void
-fluid_defsfont_resolve_stereo_links(SFData *sfdata)
-{
-    fluid_list_t *p;
-    SFSample **table;
-    int count = 0;
-    int i;
-
-    for(p = sfdata->sample; p != NULL; p = fluid_list_next(p))
-    {
-        count++;
-    }
-    if(count <= 1)
-    {
-        return;
-    }
-
-    table = FLUID_ARRAY(SFSample *, count);
-    if(table == NULL)
-    {
-        return;
-    }
-    FLUID_MEMSET(table, 0, (size_t)count * sizeof(SFSample *));
-
-    for(p = sfdata->sample; p != NULL; p = fluid_list_next(p))
-    {
-        SFSample *s = (SFSample *)fluid_list_get(p);
-        if(s != NULL && s->idx >= 0 && s->idx < count)
-        {
-            table[s->idx] = s;
-        }
-    }
-
-    for(i = 0; i < count; i++)
-    {
-        SFSample *s = table[i];
-        int link_idx;
-
-        if(s == NULL || s->fluid_sample == NULL)
-        {
-            continue;
-        }
-
-        link_idx = (int)s->samplelink;
-        if(link_idx >= 0 && link_idx < count && link_idx != i)
-        {
-            SFSample *partner = table[link_idx];
-            if(partner != NULL && partner->fluid_sample != NULL
-                    && (int)partner->samplelink == i
-                    && !fluid_sample_in_rom(s->fluid_sample)
-                    && !fluid_sample_in_rom(partner->fluid_sample)
-                    && s->fluid_sample->samplerate == partner->fluid_sample->samplerate
-                    && !(s->fluid_sample->sampletype & FLUID_SAMPLETYPE_MONO)
-                    && !(partner->fluid_sample->sampletype & FLUID_SAMPLETYPE_MONO)
-                    && (((s->fluid_sample->sampletype ^ partner->fluid_sample->sampletype)
-                         & (FLUID_SAMPLETYPE_LEFT | FLUID_SAMPLETYPE_RIGHT))
-                        == (FLUID_SAMPLETYPE_LEFT | FLUID_SAMPLETYPE_RIGHT)))
-            {
-                s->fluid_sample->stereo_link = partner->fluid_sample;
-            }
-        }
-    }
-
-    FLUID_FREE(table);
-}
-
-/*
  * fluid_defsfont_load
  */
 int fluid_defsfont_load(fluid_defsfont_t *defsfont, const fluid_file_callbacks_t *fcbs, const char *file)
@@ -602,7 +532,43 @@ int fluid_defsfont_load(fluid_defsfont_t *defsfont, const fluid_file_callbacks_t
         p = fluid_list_next(p);
     }
 
-    fluid_defsfont_resolve_stereo_links(sfdata);
+    if(sfdata->sample != NULL)
+    {
+        int count = ((SFSample *)fluid_list_get(sfdata->sample))->idx + 1;
+        SFSample **by_idx = (count > 1) ? FLUID_ARRAY(SFSample *, count) : NULL;
+        if(by_idx != NULL)
+        {
+            FLUID_MEMSET(by_idx, 0, (size_t)count * sizeof(*by_idx));
+            for(p = sfdata->sample; p != NULL; p = fluid_list_next(p))
+            {
+                sfsample = (SFSample *)fluid_list_get(p);
+                if(sfsample->idx >= 0 && sfsample->idx < count)
+                {
+                    by_idx[sfsample->idx] = sfsample;
+                }
+            }
+            for(p = sfdata->sample; p != NULL; p = fluid_list_next(p))
+            {
+                sfsample = (SFSample *)fluid_list_get(p);
+                if(sfsample->fluid_sample != NULL
+                        && (sfsample->fluid_sample->sampletype & 0xF) == FLUID_SAMPLETYPE_LEFT
+                        && !fluid_sample_in_rom(sfsample->fluid_sample)
+                        && (int)sfsample->samplelink < count)
+                {
+                    SFSample *r = by_idx[sfsample->samplelink];
+                    if(r != NULL && r->fluid_sample != NULL && (int)r->samplelink == sfsample->idx
+                            && (r->fluid_sample->sampletype & 0xF) == FLUID_SAMPLETYPE_RIGHT
+                            && !fluid_sample_in_rom(r->fluid_sample)
+                            && sfsample->fluid_sample->samplerate == r->fluid_sample->samplerate)
+                    {
+                        sfsample->fluid_sample->stereo_link = r->fluid_sample;
+                        r->fluid_sample->stereo_link = sfsample->fluid_sample;
+                    }
+                }
+            }
+            FLUID_FREE(by_idx);
+        }
+    }
 
     /* If dynamic sample loading is disabled, load all samples in the Soundfont */
     if(!defsfont->dynamic_samples)
@@ -993,13 +959,8 @@ fluid_defpreset_noteon(fluid_defpreset_t *defpreset, fluid_synth_t *synth, int c
            preset */
         if(fluid_zone_inside_range(&preset_zone->range, tuned_key, vel))
         {
-            struct
-            {
-                fluid_voice_t *voice;
-                unsigned int alloc_seq;
-            } stereo_pending[32];
-            int stereo_pending_count = 0;
-            int s_idx;
+            fluid_voice_t *inst_voices[16];
+            int n_inst_voices = 0;
 
             inst = fluid_preset_zone_get_inst(preset_zone);
             global_inst_zone = fluid_inst_get_global_zone(inst);
@@ -1023,14 +984,6 @@ fluid_defpreset_noteon(fluid_defpreset_t *defpreset, fluid_synth_t *synth, int c
 
                     if(voice == NULL)
                     {
-                        for(s_idx = 0; s_idx < stereo_pending_count; s_idx++)
-                        {
-                            fluid_voice_t *pv = stereo_pending[s_idx].voice;
-                            if(pv->alloc_seq == stereo_pending[s_idx].alloc_seq && pv->stereo_defer_pitch)
-                            {
-                                fluid_voice_complete_deferred_pitch(pv);
-                            }
-                        }
                         return FLUID_FAILED;
                     }
 
@@ -1124,16 +1077,12 @@ fluid_defpreset_noteon(fluid_defpreset_t *defpreset, fluid_synth_t *synth, int c
                                                             preset_zone->mod, /* local preset modulators */
                                                             FLUID_VOICE_ADD); /* mode */
 
-                    /* SF2.04 section 7.10: pair reciprocal stereo voices within the same instrument
-                     * so the right voice governs pitch generators for both channels. */
                     if(voice->sample->stereo_link != NULL)
                     {
-                        int paired = 0;
-                        for(s_idx = 0; s_idx < stereo_pending_count; s_idx++)
+                        for(i = 0; i < n_inst_voices; i++)
                         {
-                            fluid_voice_t *pv = stereo_pending[s_idx].voice;
-                            if(pv->alloc_seq == stereo_pending[s_idx].alloc_seq
-                                    && pv != voice
+                            fluid_voice_t *pv = inst_voices[i];
+                            if(pv != voice && pv->id == voice->id && fluid_voice_is_on(pv)
                                     && pv->stereo_partner == NULL
                                     && pv->sample == voice->sample->stereo_link)
                             {
@@ -1145,30 +1094,13 @@ fluid_defpreset_noteon(fluid_defpreset_t *defpreset, fluid_synth_t *synth, int c
                                 {
                                     fluid_voice_bind_stereo_pair(pv, voice);
                                 }
-                                paired = 1;
                                 break;
                             }
                         }
-
-                        if(!paired && stereo_pending_count < (int)FLUID_N_ELEMENTS(stereo_pending))
+                        if(voice->stereo_partner == NULL
+                                && n_inst_voices < (int)FLUID_N_ELEMENTS(inst_voices))
                         {
-                            if(voice->sample->sampletype & FLUID_SAMPLETYPE_LEFT)
-                            {
-                                fluid_list_t *rem;
-                                for(rem = fluid_list_next(list); rem != NULL; rem = fluid_list_next(rem))
-                                {
-                                    fluid_voice_zone_t *rz = (fluid_voice_zone_t *)fluid_list_get(rem);
-                                    if(fluid_zone_inside_range(&rz->range, tuned_key, vel)
-                                            && rz->inst_zone->sample == voice->sample->stereo_link)
-                                    {
-                                        voice->stereo_defer_pitch = 1U;
-                                        break;
-                                    }
-                                }
-                            }
-                            stereo_pending[stereo_pending_count].voice = voice;
-                            stereo_pending[stereo_pending_count].alloc_seq = voice->alloc_seq;
-                            stereo_pending_count++;
+                            inst_voices[n_inst_voices++] = voice;
                         }
                     }
 
@@ -1181,15 +1113,6 @@ fluid_defpreset_noteon(fluid_defpreset_t *defpreset, fluid_synth_t *synth, int c
                      * (a noteon event can create several voice processes with the same exclusive
                      * class - for example when using stereo samples)
                      */
-                }
-            }
-
-            for(s_idx = 0; s_idx < stereo_pending_count; s_idx++)
-            {
-                fluid_voice_t *pv = stereo_pending[s_idx].voice;
-                if(pv->alloc_seq == stereo_pending[s_idx].alloc_seq && pv->stereo_defer_pitch)
-                {
-                    fluid_voice_complete_deferred_pitch(pv);
                 }
             }
         }
