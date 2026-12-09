@@ -179,6 +179,7 @@ struct _fluid_sample_t
     int pitchadj;                 /**< Fine pitch adjustment (+/- 99 cents) */
     int sampletype;               /**< Specifies the type of this sample as indicated by the #fluid_sample_type enum */
     int auto_free;                /**< TRUE if _fluid_sample_t::data and _fluid_sample_t::data24 should be freed upon sample destruction */
+    fluid_sample_t *stereo_link;  /**< Validated reciprocal SF2 stereo partner sample, or NULL */
 
     int amplitude_that_reaches_noise_floor_is_valid;      /**< Indicates if \a amplitude_that_reaches_noise_floor is valid (TRUE), set to FALSE initially to calculate. */
     double amplitude_that_reaches_noise_floor;            /**< The amplitude at which the sample's loop will be below the noise floor.  For voice off optimization, calculated automatically. */
