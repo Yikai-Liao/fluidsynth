@@ -241,11 +241,11 @@ new_fluid_voice(fluid_rvoice_eventhandler_t *handler, fluid_real_t output_rate, 
     voice->chan = NO_CHANNEL;
     voice->key = 0;
     voice->vel = 0;
+    FLUID_MEMSET(voice->mod_cc_mask, 0, sizeof(voice->mod_cc_mask));
     voice->eventhandler = handler;
     voice->channel = NULL;
     voice->sample = NULL;
     voice->overflow_sample = NULL;
-    FLUID_MEMSET(voice->mod_cc_mask, 0, sizeof(voice->mod_cc_mask));
     voice->output_rate = output_rate;
 
     /* Initialize both the rvoice and overflow_rvoice */
