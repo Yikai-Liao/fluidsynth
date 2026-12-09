@@ -45,6 +45,52 @@ static int calculate_hold_decay_buffers(fluid_voice_t *voice, int gen_base,
 static fluid_real_t
 fluid_voice_get_lower_boundary_for_attenuation(fluid_voice_t *voice);
 
+static FLUID_INLINE void
+fluid_voice_unbind_stereo_partner(fluid_voice_t *voice)
+{
+    if(voice->stereo_partner != NULL)
+    {
+        voice->stereo_partner->stereo_partner = NULL;
+        voice->stereo_partner = NULL;
+    }
+}
+
+void
+fluid_voice_bind_stereo_pair(fluid_voice_t *voice_l, fluid_voice_t *voice_r)
+{
+    voice_l->stereo_partner = voice_r;
+    voice_r->stereo_partner = voice_l;
+}
+
+static FLUID_INLINE int
+fluid_voice_is_stereo_left(const fluid_voice_t *voice)
+{
+    return (voice->stereo_partner != NULL && voice->sample != NULL
+            && (voice->sample->sampletype & FLUID_SAMPLETYPE_LEFT));
+}
+
+static FLUID_INLINE int
+fluid_voice_is_pitch_gen(const fluid_voice_t *left, int gen)
+{
+    switch(gen)
+    {
+    case GEN_PITCH: case GEN_COARSETUNE: case GEN_FINETUNE:
+    case GEN_SCALETUNE: case GEN_OVERRIDEROOTKEY: case GEN_KEYNUM:
+    case GEN_VIBLFODELAY: case GEN_VIBLFOFREQ: case GEN_VIBLFOTOPITCH:
+    case GEN_MODLFOTOPITCH: case GEN_MODENVTOPITCH:
+        return 1;
+    case GEN_MODLFODELAY: case GEN_MODLFOFREQ:
+        return (fluid_voice_gen_value(left, GEN_MODLFOTOFILTERFC) == 0.0f
+                && fluid_voice_gen_value(left, GEN_MODLFOTOVOL) == 0.0f);
+    case GEN_MODENVDELAY: case GEN_MODENVATTACK: case GEN_MODENVHOLD:
+    case GEN_MODENVDECAY: case GEN_MODENVSUSTAIN: case GEN_MODENVRELEASE:
+    case GEN_KEYTOMODENVHOLD: case GEN_KEYTOMODENVDECAY:
+        return (fluid_voice_gen_value(left, GEN_MODENVTOFILTERFC) == 0.0f);
+    default:
+        return 0;
+    }
+}
+
 #define UPDATE_RVOICE0(proc) \
   do { \
       fluid_rvoice_param_t param[MAX_EVENT_PARAMS]; \
@@ -245,6 +291,7 @@ new_fluid_voice(fluid_rvoice_eventhandler_t *handler, fluid_real_t output_rate, 
     voice->channel = NULL;
     voice->sample = NULL;
     voice->overflow_sample = NULL;
+    voice->stereo_partner = NULL;
     voice->output_rate = output_rate;
 
     /* Initialize both the rvoice and overflow_rvoice */
@@ -312,6 +359,8 @@ fluid_voice_init(fluid_voice_t *voice, fluid_sample_t *sample,
     {
         fluid_voice_off(voice);
     }
+
+    fluid_voice_unbind_stereo_partner(voice);
 
     voice->zone_range = inst_zone_range; /* Instrument zone range for legato */
     voice->id = id;
@@ -518,7 +567,10 @@ fluid_real_t fluid_voice_calculate_pitch(fluid_voice_t *voice, int key)
 void
 fluid_voice_calculate_gen_pitch(fluid_voice_t *voice)
 {
-    voice->gen[GEN_PITCH].val = fluid_voice_calculate_pitch(voice, fluid_voice_get_actual_key(voice));
+    fluid_voice_t *src = fluid_voice_is_stereo_left(voice) ? voice->stereo_partner : voice;
+    voice->root_key = src->root_key;
+    src->gen[GEN_PITCH].val = fluid_voice_calculate_pitch(src, fluid_voice_get_actual_key(src));
+    voice->gen[GEN_PITCH].val = src->gen[GEN_PITCH].val;
 }
 
 /*
@@ -765,7 +817,10 @@ void
 fluid_voice_update_param(fluid_voice_t *voice, int gen)
 {
     unsigned int count, z;
-    fluid_real_t x = fluid_voice_gen_value(voice, gen);
+    fluid_voice_t *partner = voice->stereo_partner;
+    int is_left = fluid_voice_is_stereo_left(voice);
+    fluid_voice_t *src = (is_left && fluid_voice_is_pitch_gen(voice, gen)) ? partner : voice;
+    fluid_real_t x = fluid_voice_gen_value(src, gen);
 
     switch(gen)
     {
@@ -804,9 +859,9 @@ fluid_voice_update_param(fluid_voice_t *voice, int gen)
     case GEN_COARSETUNE:
     case GEN_FINETUNE:
         /* The testing for allowed range is done in 'fluid_ct2hz' */
-        voice->pitch = (fluid_voice_gen_value(voice, GEN_PITCH)
-                        + 100.0f * fluid_voice_gen_value(voice, GEN_COARSETUNE)
-                        + fluid_voice_gen_value(voice, GEN_FINETUNE));
+        voice->pitch = (fluid_voice_gen_value(src, GEN_PITCH)
+                        + 100.0f * fluid_voice_gen_value(src, GEN_COARSETUNE)
+                        + fluid_voice_gen_value(src, GEN_FINETUNE));
         UPDATE_RVOICE_R1(fluid_rvoice_set_pitch, voice->pitch);
         break;
 
@@ -831,17 +886,17 @@ fluid_voice_update_param(fluid_voice_t *voice, int gen)
          * which offsets / corrects the original rate.  This means that the fine tuning is
          * inverted with respect to the root note (so subtract it, not add).
          */
-        z = voice->sample != NULL ? voice->sample->samplerate : voice->output_rate;
-        if(voice->gen[GEN_OVERRIDEROOTKEY].val > -1)
+        z = src->sample != NULL ? src->sample->samplerate : src->output_rate;
+        if(src->gen[GEN_OVERRIDEROOTKEY].val > -1)
         {
-            voice->root_key = voice->gen[GEN_OVERRIDEROOTKEY].val * 100.0f;
+            voice->root_key = src->gen[GEN_OVERRIDEROOTKEY].val * 100.0f;
         }
         else
         {
-            voice->root_key = voice->sample->origpitch * 100.0f;
+            voice->root_key = src->sample->origpitch * 100.0f;
         }
 
-        x = (fluid_ct2hz_real(voice->root_key - voice->sample->pitchadj) * ((fluid_real_t) voice->output_rate / z));
+        x = (fluid_ct2hz_real(voice->root_key - src->sample->pitchadj) * ((fluid_real_t) voice->output_rate / z));
 
         /* voice->pitch depends on voice->root_key, so calculate voice->pitch now */
         fluid_voice_calculate_gen_pitch(voice);
@@ -1111,7 +1166,7 @@ fluid_voice_update_param(fluid_voice_t *voice, int gen)
 
     case GEN_MODENVHOLD:               /* SF2.01 section 8.1.3 # 27 */
     case GEN_KEYTOMODENVHOLD:          /* SF2.01 section 8.1.3 # 31 */
-        count = calculate_hold_decay_buffers(voice, GEN_MODENVHOLD, GEN_KEYTOMODENVHOLD, 0); /* 1 means: hold */
+        count = calculate_hold_decay_buffers(src, GEN_MODENVHOLD, GEN_KEYTOMODENVHOLD, 0); /* 1 means: hold */
         fluid_voice_update_modenv(voice, TRUE, FLUID_VOICE_ENVHOLD,
                                   count, 1.0f, 0.0f, -1.0f, 2.0f);
         break;
@@ -1119,8 +1174,8 @@ fluid_voice_update_param(fluid_voice_t *voice, int gen)
     case GEN_MODENVDECAY:                                   /* SF 2.01 section 8.1.3 # 28 */
     case GEN_MODENVSUSTAIN:                                 /* SF 2.01 section 8.1.3 # 29 */
     case GEN_KEYTOMODENVDECAY:                              /* SF 2.01 section 8.1.3 # 32 */
-        count = calculate_hold_decay_buffers(voice, GEN_MODENVDECAY, GEN_KEYTOMODENVDECAY, 1); /* 1 for decay */
-        x = 1.0f - 0.001f * fluid_voice_gen_value(voice, GEN_MODENVSUSTAIN);
+        count = calculate_hold_decay_buffers(src, GEN_MODENVDECAY, GEN_KEYTOMODENVDECAY, 1); /* 1 for decay */
+        x = 1.0f - 0.001f * fluid_voice_gen_value(src, GEN_MODENVSUSTAIN);
         fluid_clip(x, 0.0f, 1.0f);
         fluid_voice_update_modenv(voice, TRUE, FLUID_VOICE_ENVDECAY,
                                   count, 1.0f, count ? -1.0f / count : 0.0f, x, 2.0f);
@@ -1135,6 +1190,11 @@ fluid_voice_update_param(fluid_voice_t *voice, int gen)
         break;
 
     } /* switch gen */
+
+    if(partner != NULL && !is_left && fluid_voice_is_pitch_gen(partner, gen))
+    {
+        fluid_voice_update_param(partner, gen);
+    }
 }
 
 /**
@@ -1205,6 +1265,11 @@ int fluid_voice_modulate(fluid_voice_t *voice, int cc, int ctrl)
         {
             gen = fluid_mod_get_dest(mod);
 
+            if(fluid_voice_is_stereo_left(voice) && fluid_voice_is_pitch_gen(voice, gen))
+            {
+                continue;
+            }
+
             /* Skip if this generator has already been updated */
             if(!is_gen_updated(updated_gen_bit, gen))
             {
@@ -1260,24 +1325,31 @@ int fluid_voice_modulate_all(fluid_voice_t *voice)
 void fluid_voice_update_portamento(fluid_voice_t *voice, int fromkey, int tokey)
 
 {
-    fluid_channel_t *channel = voice->channel;
+    int is_left = fluid_voice_is_stereo_left(voice);
+    fluid_voice_t *src = is_left ? voice->stereo_partner : voice;
+    fluid_channel_t *channel = src->channel;
+    int eff_tokey = is_left ? fluid_voice_get_actual_key(src) : tokey;
 
     /* calculates pitch offset */
-    fluid_real_t PitchBeg = fluid_voice_calculate_pitch(voice, fromkey);
-    fluid_real_t PitchEnd = fluid_voice_calculate_pitch(voice, tokey);
+    fluid_real_t PitchBeg = fluid_voice_calculate_pitch(src, fromkey);
+    fluid_real_t PitchEnd = fluid_voice_calculate_pitch(src, eff_tokey);
     fluid_real_t pitchoffset = PitchBeg - PitchEnd;
     unsigned int countinc;
     enum fluid_portamento_time_mode tm = channel->synth->portamento_time_mode;
 
     /* Calculates increment countinc */
     /* Increment is function of PortamentoTime (ms)*/
-    fluid_real_t ms = fluid_channel_portamentotime_with_mode(channel, tm, channel->synth->portamento_time_has_seen_lsb, fromkey, tokey);
+    fluid_real_t ms = fluid_channel_portamentotime_with_mode(channel, tm, channel->synth->portamento_time_has_seen_lsb, fromkey, eff_tokey);
 
     countinc = (unsigned int)(((fluid_real_t)voice->output_rate * 0.001f * ms) /
                                             (fluid_real_t)FLUID_BUFSIZE + 0.5f);
 
     /* Send portamento parameters to the voice dsp */
     UPDATE_RVOICE_GENERIC_IR(fluid_rvoice_set_portamento, voice->rvoice, countinc, pitchoffset);
+    if(voice->stereo_partner != NULL && !is_left)
+    {
+        UPDATE_RVOICE_GENERIC_IR(fluid_rvoice_set_portamento, voice->stereo_partner->rvoice, countinc, pitchoffset);
+    }
 }
 
 /*---------------------------------------------------------------*/
@@ -1436,6 +1508,7 @@ void fluid_voice_overflow_rvoice_finished(fluid_voice_t *voice)
  */
 void fluid_voice_off(fluid_voice_t *voice)
 {
+    fluid_voice_unbind_stereo_partner(voice);
     UPDATE_RVOICE0(fluid_rvoice_voiceoff); /* request to finish the voice */
 }
 
@@ -1451,6 +1524,7 @@ fluid_voice_stop(fluid_voice_t *voice)
 {
     fluid_profile(FLUID_PROF_VOICE_RELEASE, voice->ref, 0, 0);
 
+    fluid_voice_unbind_stereo_partner(voice);
     voice->chan = NO_CHANNEL;
 
     /* Decrement the reference count of the sample, to indicate

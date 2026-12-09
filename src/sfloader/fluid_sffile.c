@@ -2229,7 +2229,7 @@ static int load_shdr(SFData *sf, unsigned int size)
         READD(sf, p->samplerate);
         READB(sf, p->origpitch);
         READB(sf, p->pitchadj);
-        FSKIPW(sf); /* skip sample link */
+        READW(sf, p->samplelink);
         READW(sf, p->sampletype);
     }
 

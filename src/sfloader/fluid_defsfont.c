@@ -532,6 +532,44 @@ int fluid_defsfont_load(fluid_defsfont_t *defsfont, const fluid_file_callbacks_t
         p = fluid_list_next(p);
     }
 
+    if(sfdata->sample != NULL)
+    {
+        int count = ((SFSample *)fluid_list_get(sfdata->sample))->idx + 1;
+        SFSample **by_idx = (count > 1) ? FLUID_ARRAY(SFSample *, count) : NULL;
+        if(by_idx != NULL)
+        {
+            FLUID_MEMSET(by_idx, 0, (size_t)count * sizeof(*by_idx));
+            for(p = sfdata->sample; p != NULL; p = fluid_list_next(p))
+            {
+                sfsample = (SFSample *)fluid_list_get(p);
+                if(sfsample->idx >= 0 && sfsample->idx < count)
+                {
+                    by_idx[sfsample->idx] = sfsample;
+                }
+            }
+            for(p = sfdata->sample; p != NULL; p = fluid_list_next(p))
+            {
+                sfsample = (SFSample *)fluid_list_get(p);
+                if(sfsample->fluid_sample != NULL
+                        && (sfsample->fluid_sample->sampletype & 0xF) == FLUID_SAMPLETYPE_LEFT
+                        && !fluid_sample_in_rom(sfsample->fluid_sample)
+                        && (int)sfsample->samplelink < count)
+                {
+                    SFSample *r = by_idx[sfsample->samplelink];
+                    if(r != NULL && r->fluid_sample != NULL && (int)r->samplelink == sfsample->idx
+                            && (r->fluid_sample->sampletype & 0xF) == FLUID_SAMPLETYPE_RIGHT
+                            && !fluid_sample_in_rom(r->fluid_sample)
+                            && sfsample->fluid_sample->samplerate == r->fluid_sample->samplerate)
+                    {
+                        sfsample->fluid_sample->stereo_link = r->fluid_sample;
+                        r->fluid_sample->stereo_link = sfsample->fluid_sample;
+                    }
+                }
+            }
+            FLUID_FREE(by_idx);
+        }
+    }
+
     /* If dynamic sample loading is disabled, load all samples in the Soundfont */
     if(!defsfont->dynamic_samples)
     {
@@ -921,6 +959,8 @@ fluid_defpreset_noteon(fluid_defpreset_t *defpreset, fluid_synth_t *synth, int c
            preset */
         if(fluid_zone_inside_range(&preset_zone->range, tuned_key, vel))
         {
+            fluid_voice_t *inst_voices[16];
+            int n_inst_voices = 0;
 
             inst = fluid_preset_zone_get_inst(preset_zone);
             global_inst_zone = fluid_inst_get_global_zone(inst);
@@ -1036,6 +1076,34 @@ fluid_defpreset_noteon(fluid_defpreset_t *defpreset, fluid_synth_t *synth, int c
                                                             global_preset_zone ? global_preset_zone->mod : NULL,
                                                             preset_zone->mod, /* local preset modulators */
                                                             FLUID_VOICE_ADD); /* mode */
+
+                    if(voice->sample->stereo_link != NULL)
+                    {
+                        for(i = 0; i < n_inst_voices; i++)
+                        {
+                            fluid_voice_t *pv = inst_voices[i];
+                            if(pv != voice && pv->id == voice->id && fluid_voice_is_on(pv)
+                                    && pv->stereo_partner == NULL
+                                    && pv->sample == voice->sample->stereo_link)
+                            {
+                                if(voice->sample->sampletype & FLUID_SAMPLETYPE_LEFT)
+                                {
+                                    fluid_voice_bind_stereo_pair(voice, pv);
+                                }
+                                else
+                                {
+                                    fluid_voice_bind_stereo_pair(pv, voice);
+                                }
+                                inst_voices[i] = inst_voices[--n_inst_voices];
+                                break;
+                            }
+                        }
+                        if(voice->stereo_partner == NULL
+                                && n_inst_voices < (int)FLUID_N_ELEMENTS(inst_voices))
+                        {
+                            inst_voices[n_inst_voices++] = voice;
+                        }
+                    }
 
                     /* add the synthesis process to the synthesis loop. */
                     fluid_synth_start_voice(synth, voice);
