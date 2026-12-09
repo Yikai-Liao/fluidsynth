@@ -53,6 +53,8 @@ extern "C" void fluid_iir_filter_init_table(fluid_iir_sincos_t *sincos_table, fl
     }
 }
 
+/* Zero-delay feedback TPT SVF coefficients derived from precomputed sin/cos:
+ * a1 = 1 / (1 + g * (g + 1/q)), a2 = g = tan(w/2), b02 = 1/q + g, b1 = gain. */
 template<typename R, bool GAIN_NORM, enum fluid_iir_filter_type TYPE>
 static inline void fluid_iir_filter_calculate_coefficients(R fres,
                                                            R q,
@@ -62,78 +64,17 @@ static inline void fluid_iir_filter_calculate_coefficients(R fres,
                                                            R *FLUID_RESTRICT b02_out,
                                                            R *FLUID_RESTRICT b1_out)
 {
-    R filter_gain = 1.0f;
-
-    /*
-     * Those equations from Robert Bristow-Johnson's `Cookbook
-     * formulae for audio EQ biquad filter coefficients', obtained
-     * from Harmony-central.com / Computer / Programming. They are
-     * the result of the bilinear transform on an analogue filter
-     * prototype. To quote, `BLT frequency warping has been taken
-     * into account for both significant frequency relocation and for
-     * bandwidth readjustment'. */
-
     signed tab_idx = fluid_iir_filter_sincos_index(fres);
     R sin_coeff = sincos_table[tab_idx].sin;
     R cos_coeff = sincos_table[tab_idx].cos;
-    R alpha_coeff = sin_coeff / (2.0f * q);
-    R a0_inv = 1.0f / (1.0f + alpha_coeff);
-
-    /* Calculate the filter coefficients. All coefficients are
-     * normalized by a0. Think of `a1' as `a1/a0'.
-     *
-     * Here a couple of multiplications are saved by reusing common expressions.
-     * The original equations should be:
-     *  iir_filter->b0=(1.-cos_coeff)*a0_inv*0.5*filter_gain;
-     *  iir_filter->b1=(1.-cos_coeff)*a0_inv*filter_gain;
-     *  iir_filter->b2=(1.-cos_coeff)*a0_inv*0.5*filter_gain; */
-
-    /* "a" coeffs are same for all 3 available filter types */
-    R a1_temp = -2.0f * cos_coeff * a0_inv;
-    R a2_temp = (1.0f - alpha_coeff) * a0_inv;
-    R b02_temp, b1_temp;
-
-    if (GAIN_NORM)
-    {
-        /* SF 2.01 page 59:
-         *
-         *  The SoundFont specs ask for a gain reduction equal to half the
-         *  height of the resonance peak (Q).  For example, for a 10 dB
-         *  resonance peak, the gain is reduced by 5 dB.  This is done by
-         *  multiplying the total gain with sqrt(1/Q).  `Sqrt' divides dB
-         *  by 2 (100 lin = 40 dB, 10 lin = 20 dB, 3.16 lin = 10 dB etc)
-         *  The gain is later factored into the 'b' coefficients
-         *  (numerator of the filter equation).  This gain factor depends
-         *  only on Q, so this is the right place to calculate it.
-         */
-        filter_gain /= std::sqrt(q);
-    }
-
-    switch (TYPE)
-    {
-        case FLUID_IIR_HIGHPASS:
-            b1_temp = (1.0f + cos_coeff) * a0_inv * filter_gain;
-    
-            /* both b0 -and- b2 */
-            b02_temp = b1_temp * 0.5f;
-    
-            b1_temp *= -1.0f;
-            break;
-    
-        case FLUID_IIR_LOWPASS:
-            b1_temp = (1.0f - cos_coeff) * a0_inv * filter_gain;
-    
-            /* both b0 -and- b2 */
-            b02_temp = b1_temp * 0.5f;
-            break;
-    
-        default:
-            /* filter disabled, should never get here */
-            return;
-    }
+    R g = sin_coeff / std::max(1.0f + cos_coeff, 1e-6f);
+    R b02_temp = (1.0f / q) + g;
+    R a1_temp = 1.0f / (1.0f + g * b02_temp);
+    R b1_temp = GAIN_NORM ? (1.0f / std::sqrt(q)) : 1.0f;
+    (void)sizeof(TYPE);
 
     *a1_out = a1_temp;
-    *a2_out = a2_temp;
+    *a2_out = g;
     *b02_out = b02_temp;
     *b1_out = b1_temp;
 }
@@ -163,7 +104,8 @@ static inline void fluid_iir_filter_calculate_coefficients(R fres,
  * - dsp_hist2: same
  */
 // Specialize the loop to remove the cache check when coefficient reuse is disabled.
-template<bool GAIN_NORM, bool AMPLIFY, enum fluid_iir_filter_type TYPE, bool REUSE_COEFFICIENTS>
+template<bool GAIN_NORM, bool AMPLIFY, enum fluid_iir_filter_type TYPE,
+         bool REUSE_COEFFICIENTS, bool STABLE_COEFFICIENTS = false>
 static void
 fluid_iir_filter_apply_samples(fluid_iir_filter_t *iir_filter, fluid_real_t *FLUID_RESTRICT dsp_buf, unsigned int count)
 {
@@ -200,14 +142,64 @@ fluid_iir_filter_apply_samples(fluid_iir_filter_t *iir_filter, fluid_real_t *FLU
 
         /* filter (implement the voice filter according to SoundFont standard) */
 
-        unsigned int dsp_i;
-        for (dsp_i = 0; dsp_i < count; dsp_i++)
+        unsigned int dsp_i = 0;
+        if(STABLE_COEFFICIENTS && count >= 4)
         {
-            /* The filter is implemented in Direct-II form. */
-            fluid_real_t dsp_centernode = dsp_buf[dsp_i] - dsp_a1 * dsp_hist1 - dsp_a2 * dsp_hist2;
-            fluid_real_t sample = dsp_b02 * (dsp_centernode + dsp_hist2) + dsp_b1 * dsp_hist1;
-            dsp_hist2 = dsp_hist1;
-            dsp_hist1 = dsp_centernode;
+            const double a1 = dsp_a1, g = dsp_a2, gain = dsp_b1;
+            const double a2s = g * a1, a3s = g * a2s;
+            const double m11 = 2.0 * a1 - 1.0, m12 = -2.0 * a2s;
+            const double m21 = 2.0 * a2s,      m22 = 1.0 - 2.0 * a3s;
+            const double c1 = gain * a2s,      c2 = gain * (1.0 - a3s);
+            fluid_real_t p1[4], p2[4], k1[4], k2[4], h[4];
+            double q1 = c1, q2 = c2, u1 = 2.0 * a2s, u2 = 2.0 * a3s;
+            h[0] = fluid_real_t(gain * a3s);
+            for(int r = 0; r < 4; ++r)
+            {
+                p1[r] = fluid_real_t(q1); p2[r] = fluid_real_t(q2);
+                k1[r] = fluid_real_t(u1); k2[r] = fluid_real_t(u2);
+                if(r < 3)
+                {
+                    h[r + 1] = fluid_real_t(c1 * u1 + c2 * u2);
+                }
+                const double nq1 = q1 * m11 + q2 * m21, nu1 = m11 * u1 + m12 * u2;
+                q2 = q1 * m12 + q2 * m22; u2 = m21 * u1 + m22 * u2;
+                q1 = nq1;                 u1 = nu1;
+            }
+            const double m2_11 = m11 * m11 + m12 * m21, m2_12 = m11 * m12 + m12 * m22;
+            const double m2_21 = m21 * m11 + m22 * m21, m2_22 = m21 * m12 + m22 * m22;
+            const fluid_real_t m4_11 = fluid_real_t(m2_11 * m2_11 + m2_12 * m2_21);
+            const fluid_real_t m4_12 = fluid_real_t(m2_11 * m2_12 + m2_12 * m2_22);
+            const fluid_real_t m4_21 = fluid_real_t(m2_21 * m2_11 + m2_22 * m2_21);
+            const fluid_real_t m4_22 = fluid_real_t(m2_21 * m2_12 + m2_22 * m2_22);
+
+            for(; dsp_i + 4 <= count; dsp_i += 4)
+            {
+                const fluid_real_t s1 = dsp_hist1, s2 = dsp_hist2;
+                const fluid_real_t x0 = dsp_buf[dsp_i], x1 = dsp_buf[dsp_i + 1];
+                const fluid_real_t x2 = dsp_buf[dsp_i + 2], x3 = dsp_buf[dsp_i + 3];
+                const fluid_real_t y0 = p1[0] * s1 + p2[0] * s2 + h[0] * x0;
+                const fluid_real_t y1 = p1[1] * s1 + p2[1] * s2 + h[1] * x0 + h[0] * x1;
+                const fluid_real_t y2 = p1[2] * s1 + p2[2] * s2 + h[2] * x0 + h[1] * x1 + h[0] * x2;
+                const fluid_real_t y3 = p1[3] * s1 + p2[3] * s2 + h[3] * x0 + h[2] * x1 + h[1] * x2 + h[0] * x3;
+                dsp_hist1 = m4_11 * s1 + m4_12 * s2 + k1[3] * x0 + k1[2] * x1 + k1[1] * x2 + k1[0] * x3;
+                dsp_hist2 = m4_21 * s1 + m4_22 * s2 + k2[3] * x0 + k2[2] * x1 + k2[1] * x2 + k2[0] * x3;
+                dsp_buf[dsp_i]     = dsp_amp * y0;
+                dsp_buf[dsp_i + 1] = (dsp_amp + dsp_amp_incr) * y1;
+                dsp_buf[dsp_i + 2] = (dsp_amp + 2 * dsp_amp_incr) * y2;
+                dsp_buf[dsp_i + 3] = (dsp_amp + 3 * dsp_amp_incr) * y3;
+                dsp_amp += 4 * dsp_amp_incr;
+            }
+        }
+        for (; dsp_i < count; dsp_i++)
+        {
+            fluid_real_t vhp = dsp_a1 * (dsp_buf[dsp_i] - dsp_hist2 - dsp_b02 * dsp_hist1);
+            fluid_real_t gv = dsp_a2 * vhp;
+            fluid_real_t v1 = gv + dsp_hist1;
+            dsp_hist1 = v1 + gv;
+            fluid_real_t gv1 = dsp_a2 * v1;
+            fluid_real_t v2 = gv1 + dsp_hist2;
+            dsp_hist2 = v2 + gv1;
+            fluid_real_t sample = dsp_b1 * (TYPE == FLUID_IIR_HIGHPASS ? vhp : v2);
 
             FLUID_ASSERT(dsp_hist1 == dsp_hist1);
             FLUID_ASSERT(sample == sample);
@@ -216,12 +208,6 @@ fluid_iir_filter_apply_samples(fluid_iir_filter_t *iir_filter, fluid_real_t *FLU
             FLUID_ASSERT(dsp_b02 == dsp_b02);
             FLUID_ASSERT(dsp_b1 == dsp_b1);
             FLUID_ASSERT(q >= Q_MIN);
-
-            /* Alternatively, it could be implemented in Transposed Direct Form II */
-            // fluid_real_t dsp_input = dsp_buf[dsp_i];
-            // dsp_buf[dsp_i] = dsp_b02 * dsp_input + dsp_hist1;
-            // dsp_hist1 = dsp_b1 * dsp_input - dsp_a1 * dsp_buf[dsp_i] + dsp_hist2;
-            // dsp_hist2 = dsp_b02 * dsp_input - dsp_a2 * dsp_buf[dsp_i];
 
             if(AMPLIFY)
             {
@@ -233,7 +219,7 @@ fluid_iir_filter_apply_samples(fluid_iir_filter_t *iir_filter, fluid_real_t *FLU
                 dsp_buf[dsp_i] = sample;
             }
 
-            if(fres_incr_count > 0 || q_incr_count > 0)
+            if(!STABLE_COEFFICIENTS && (fres_incr_count > 0 || q_incr_count > 0))
             {
                 if(fres_incr_count > 0)
                 {
@@ -300,6 +286,12 @@ fluid_iir_filter_apply_local(fluid_iir_filter_t *iir_filter, fluid_real_t *FLUID
             && std::abs(static_cast<IIR_COEFF_T>(iir_filter->fres_incr)) < CENTS_STEP)
     {
         fluid_iir_filter_apply_samples<GAIN_NORM, AMPLIFY, TYPE, true>(iir_filter, dsp_buf, count);
+    }
+    else if(GAIN_NORM && AMPLIFY && TYPE == FLUID_IIR_LOWPASS
+            && iir_filter->type == TYPE && iir_filter->fres_incr_count == 0
+            && iir_filter->q_incr_count == 0)
+    {
+        fluid_iir_filter_apply_samples<GAIN_NORM, AMPLIFY, TYPE, false, true>(iir_filter, dsp_buf, count);
     }
     else
     {
@@ -391,15 +383,8 @@ void fluid_iir_filter_calc(fluid_iir_filter_t *iir_filter,
     }
     else if(FLUID_FABS(fres_diff) > (fluid_real_t)CENTS_STEP) // only smooth out fres when difference is "significant"
     {
-        fluid_real_t fres_incr_count = FLUID_BUFSIZE;
-        fluid_real_t num_buffers = iir_filter->last_q;
-        fluid_clip(num_buffers, 1, 5);
-        // For high values of Q, the phase gets really steep. To prevent clicks when quickly modulating fres in this case, we need to smooth out "slower".
-        // This is done by simply using Q times FLUID_BUFSIZE samples for the interpolation to complete, capped at 5.
-        // 5 was chosen because the phase doesn't really get any steeper when continuing to increase Q.
-        fres_incr_count *= num_buffers;
-        iir_filter->fres_incr = fres_diff / (fres_incr_count);
-        iir_filter->fres_incr_count = static_cast<int>(fres_incr_count + 0.5);
+        iir_filter->fres_incr = fres_diff / (fluid_real_t)FLUID_BUFSIZE;
+        iir_filter->fres_incr_count = FLUID_BUFSIZE;
 
 #ifdef DBG_FILTER
         iir_filter->target_fres = fres;
